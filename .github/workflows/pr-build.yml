@@ -100,6 +100,7 @@ jobs:
       pr_number: ${{ github.event.pull_request.number }}
       check_protobuf: ${{ needs.changes.outputs.protobuf == 'true' }}
       sonar_pr_coverage: ${{ needs.changes.outputs.sonar == 'true' }}
+      use_xcode_27_runner: ${{ needs.changes.outputs.sonar == 'true' }}
     secrets: inherit
     permissions:
       contents: read

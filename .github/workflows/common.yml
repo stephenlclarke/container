@@ -34,6 +34,10 @@ on:
         type: boolean
         description: "Generate exact-head SonarQube coverage on the existing PR Mac runner"
         default: false
+      use_xcode_27_runner:
+        type: boolean
+        description: "Use the GitHub-hosted Xcode 27 Apple Silicon image"
+        default: false
 
 jobs:
   linuxServiceWorkloads:
@@ -108,7 +112,8 @@ jobs:
     timeout-minutes: 90
     runs-on: >-
       ${{ github.repository == 'apple/container'
-      && fromJSON('["self-hosted", "macos", "goldengate", "ARM64"]') || 'macos-26' }}
+      && fromJSON('["self-hosted", "macos", "goldengate", "ARM64"]')
+      || (inputs.use_xcode_27_runner && 'xcode-27' || 'macos-26') }}
     permissions:
       contents: read
       packages: read
@@ -139,9 +144,13 @@ jobs:
 
       - name: Select compatible Swift toolchain
         shell: bash
+        env:
+          USE_XCODE_27_RUNNER: ${{ inputs.use_xcode_27_runner }}
         run: |
           if [[ "${GITHUB_REPOSITORY}" == "apple/container" ]]; then
             developer_dir="/Applications/Xcode_swift_6.3.app/Contents/Developer"
+          elif [[ "${USE_XCODE_27_RUNNER}" == "true" ]]; then
+            developer_dir="/Applications/Xcode_27.2.app/Contents/Developer"
           else
             developer_dir="/Applications/Xcode_26.6.app/Contents/Developer"
           fi
