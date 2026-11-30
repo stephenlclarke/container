@@ -18,9 +18,22 @@ import ContainerAPIClient
 import ContainerEngineRouter
 import ContainerEngineWire
 import ContainerResource
+import Containerization
 import ContainerizationError
 import ContainerizationOS
 import Foundation
+
+protocol DockerExecRuntime: Sendable {
+    func resolveDockerContainerIdentifier(_ identifier: String) async throws -> String
+    func engineAttachmentInspection(containerID: String) async throws -> ContainerEngineAttachmentInspection
+    func startDockerExec(
+        id: String, startedAt: Date, processID: String, config: ProcessConfiguration, stdio: [FileHandle?]
+    ) async throws
+    func resize(id: String, processID: String, size: Terminal.Size) async throws
+    func wait(id: String, processID: String) async throws -> ExitStatus
+}
+
+extension ContainersService: DockerExecRuntime {}
 
 /// Adapts Docker exec handles to the native authority's process lifecycle.
 /// Exec handles are transient and cannot be started in another container generation.
@@ -28,13 +41,17 @@ public actor ContainerDockerExecController: DockerHTTPResponder {
     public static let routeIdentifiers: Set<String> = ["ContainerExec", "ExecStart", "ExecInspect", "ExecResize"]
     private static let capacity = 1024
     private static let retention: Duration = .seconds(3600)
-    private let containers: ContainersService
+    private let containers: any DockerExecRuntime
     private let fallback: any DockerHTTPResponder
     private let ledger: DockerRouteLedger
     private var records: [String: Record] = [:]
 
     public init(containers: ContainersService, fallback: any DockerHTTPResponder) throws {
-        self.containers = containers
+        try self.init(runtime: containers, fallback: fallback)
+    }
+
+    init(runtime: any DockerExecRuntime, fallback: any DockerHTTPResponder) throws {
+        self.containers = runtime
         self.fallback = fallback
         self.ledger = try DockerEngineAPIRouteLedger.make(implementedRouteIdentifiers: Self.routeIdentifiers)
     }
@@ -78,7 +95,7 @@ public actor ContainerDockerExecController: DockerHTTPResponder {
     }
 
     private func create(container: String, request: ExecCreate) async throws -> DockerHTTPResponse {
-        guard let executable = request.Cmd?.first, !executable.isEmpty else {
+        guard let command = request.command, let executable = command.first, !executable.isEmpty else {
             throw ExecFailure(status: 400, message: "no command specified")
         }
         let nativeID = try await containers.resolveDockerContainerIdentifier(container)
@@ -86,24 +103,24 @@ public actor ContainerDockerExecController: DockerHTTPResponder {
         guard snapshot.status == .running, let startedAt = snapshot.startedDate else {
             throw ExecFailure(status: 409, message: "container is stopped or paused")
         }
-        let terminal = request.Tty ?? false
-        let detachKeys = request.DetachKeys.flatMap { $0.isEmpty ? nil : $0 } ?? "ctrl-p,ctrl-q"
+        let terminal = request.tty ?? false
+        let detachKeys = request.detachKeys.flatMap { $0.isEmpty ? nil : $0 } ?? "ctrl-p,ctrl-q"
         let detachBytes: [UInt8]?
         do {
-            detachBytes = request.AttachStdin == true ? try DetachKeySequence(detachKeys).bytes : nil
+            detachBytes = request.attachStdin == true ? try DetachKeySequence(detachKeys).bytes : nil
         } catch {
             throw ExecFailure(status: 400, message: "invalid detach keys")
         }
         var process = snapshot.configuration.initProcess
         process.executable = executable
-        process.arguments = Array((request.Cmd ?? []).dropFirst())
+        process.arguments = Array(command.dropFirst())
         process.terminal = terminal
-        process.privileged = request.Privileged ?? false
-        process.environment = Self.mergeEnvironment(process.environment, request.Env ?? [])
-        if let directory = request.WorkingDir, !directory.isEmpty {
+        process.privileged = request.privileged ?? false
+        process.environment = Self.mergeEnvironment(process.environment, request.environment ?? [])
+        if let directory = request.workingDirectory, !directory.isEmpty {
             process.workingDirectory = directory
         }
-        if let user = request.User, !user.isEmpty {
+        if let user = request.user, !user.isEmpty {
             process.user = .raw(userString: user)
             process.supplementalGroups = []
             process.supplementalGroupNames = []
@@ -125,7 +142,7 @@ public actor ContainerDockerExecController: DockerHTTPResponder {
             nativeID: nativeID, containerID: snapshot.configuration.dockerID ?? nativeID,
             startedAt: startedAt, process: process, options: request, detachBytes: detachBytes
         )
-        return try .json(ExecID(Id: id), status: 201)
+        return try .json(ExecID(id: id), status: 201)
     }
 
     private func start(id: String, request: ExecStart, http: DockerHTTPRequest) async throws -> DockerHTTPResponse {
@@ -133,17 +150,17 @@ public actor ContainerDockerExecController: DockerHTTPResponder {
         guard record.state == .created else {
             throw ExecFailure(status: 409, message: "exec instance has already started")
         }
-        if let requestedTerminal = request.Tty, requestedTerminal != record.process.terminal {
+        if let requestedTerminal = request.tty, requestedTerminal != record.process.terminal {
             throw ExecFailure(status: 400, message: "exec Tty must match the create request")
         }
-        let size = try Self.consoleSize(request.ConsoleSize ?? record.options.ConsoleSize)
-        let detached = request.Detach ?? false
+        let size = try Self.consoleSize(request.consoleSize ?? record.options.consoleSize)
+        let detached = request.detach ?? false
         let terminal = record.process.terminal
-        let input = !detached && record.options.AttachStdin == true ? Pipe() : nil
+        let input = !detached && record.options.attachStdin == true ? Pipe() : nil
         let stdout =
-            !detached && (record.options.AttachStdout == true || (terminal && record.options.AttachStderr == true))
+            !detached && (record.options.attachStdout == true || (terminal && record.options.attachStderr == true))
             ? Pipe() : nil
-        let stderr = !detached && !terminal && record.options.AttachStderr == true ? Pipe() : nil
+        let stderr = !detached && !terminal && record.options.attachStderr == true ? Pipe() : nil
         let serviceHandles = [input?.fileHandleForReading, stdout?.fileHandleForWriting, stderr?.fileHandleForWriting]
         defer { for handle in serviceHandles.compactMap({ $0 }) { try? handle.close() } }
 
@@ -184,7 +201,10 @@ public actor ContainerDockerExecController: DockerHTTPResponder {
         let session = ContainerDockerAttachSession(
             input: input?.fileHandleForWriting, runtimeOutputs: outputs, logReader: nil,
             detachKeySequence: record.detachBytes, waitForProcess: true,
-            processWait: { try await completion.value }, onDetach: {}
+            processWait: { try await completion.value },
+            onDetach: {
+                // The exec instance stays alive after its client detaches.
+            }
         )
         await session.start()
         var headers = ["Content-Type": terminal ? "application/vnd.docker.raw-stream" : "application/vnd.docker.multiplexed-stream"]
@@ -199,10 +219,10 @@ public actor ContainerDockerExecController: DockerHTTPResponder {
         let record = try lookup(id)
         return try .json(
             ExecInspect(
-                ID: id, ContainerID: record.containerID, Running: record.state == .running, ExitCode: record.exitCode,
-                OpenStdin: record.options.AttachStdin ?? false, OpenStdout: record.options.AttachStdout ?? false,
-                OpenStderr: record.options.AttachStderr ?? false, DetachKeys: record.detachBytes.map { Data($0) },
-                ProcessConfig: ExecProcess(
+                id: id, containerID: record.containerID, running: record.state == .running, exitCode: record.exitCode,
+                openStdin: record.options.attachStdin ?? false, openStdout: record.options.attachStdout ?? false,
+                openStderr: record.options.attachStderr ?? false, detachKeys: record.detachBytes.map { Data($0) },
+                processConfig: ExecProcess(
                     entrypoint: record.process.executable, arguments: record.process.arguments,
                     user: record.process.user.description, tty: record.process.terminal
                 )
@@ -287,28 +307,75 @@ private struct ExecFailure: Error {
 }
 
 private struct ExecCreate: Decodable {
-    let AttachStdin, AttachStdout, AttachStderr, Tty, Privileged: Bool?
-    let DetachKeys, User, WorkingDir: String?
-    let Cmd, Env: [String]?
-    let ConsoleSize: [UInt16]?
+    let attachStdin: Bool?
+    let attachStdout: Bool?
+    let attachStderr: Bool?
+    let tty: Bool?
+    let privileged: Bool?
+    let detachKeys: String?
+    let user: String?
+    let workingDirectory: String?
+    let command: [String]?
+    let environment: [String]?
+    let consoleSize: [UInt16]?
+
+    private enum CodingKeys: String, CodingKey {
+        case attachStdin = "AttachStdin"
+        case attachStdout = "AttachStdout"
+        case attachStderr = "AttachStderr"
+        case tty = "Tty"
+        case privileged = "Privileged"
+        case detachKeys = "DetachKeys"
+        case user = "User"
+        case workingDirectory = "WorkingDir"
+        case command = "Cmd"
+        case environment = "Env"
+        case consoleSize = "ConsoleSize"
+    }
 }
 
 private struct ExecStart: Decodable {
-    let Detach, Tty: Bool?
-    let ConsoleSize: [UInt16]?
+    let detach: Bool?
+    let tty: Bool?
+    let consoleSize: [UInt16]?
+
+    private enum CodingKeys: String, CodingKey {
+        case detach = "Detach"
+        case tty = "Tty"
+        case consoleSize = "ConsoleSize"
+    }
 }
 
 private struct ExecID: Encodable {
-    let Id: String
+    let id: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "Id"
+    }
 }
 
 private struct ExecInspect: Encodable {
-    let ID, ContainerID: String
-    let Running: Bool
-    let ExitCode: Int32?
-    let OpenStdin, OpenStdout, OpenStderr: Bool
-    let DetachKeys: Data?
-    let ProcessConfig: ExecProcess
+    let id: String
+    let containerID: String
+    let running: Bool
+    let exitCode: Int32?
+    let openStdin: Bool
+    let openStdout: Bool
+    let openStderr: Bool
+    let detachKeys: Data?
+    let processConfig: ExecProcess
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "ID"
+        case containerID = "ContainerID"
+        case running = "Running"
+        case exitCode = "ExitCode"
+        case openStdin = "OpenStdin"
+        case openStdout = "OpenStdout"
+        case openStderr = "OpenStderr"
+        case detachKeys = "DetachKeys"
+        case processConfig = "ProcessConfig"
+    }
 }
 
 private struct ExecProcess: Encodable {
