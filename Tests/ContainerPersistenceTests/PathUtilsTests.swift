@@ -95,12 +95,16 @@ struct PathUtilsTests {
         included.isExcludedFromBackup = false
         var mutableSnapshots = snapshots
         try mutableSnapshots.setResourceValues(included)
+        let excludedBeforeRecreation = try Self.isExcludedFromBackup(snapshots)
+        try #require(!excludedBeforeRecreation)
         try PathUtils.createDirectoryExcludingFromBackup(snapshots)
         #expect(try !Self.isExcludedFromBackup(snapshots))
     }
 
     private static func isExcludedFromBackup(_ url: URL) throws -> Bool {
-        let values = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        // Read from disk rather than the URL's cached value after changing the flag.
+        let freshURL = URL(fileURLWithPath: url.path, isDirectory: true)
+        let values = try freshURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
         return values.isExcludedFromBackup == true
     }
 }
