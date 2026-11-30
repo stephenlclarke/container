@@ -405,6 +405,7 @@ let package = Package(
                 .product(name: "ContainerizationOS", package: "containerization"),
                 .product(name: "ContainerEngineLogging", package: "container-engine-api"),
                 .product(name: "ContainerEngineProviderSession", package: "container-engine-api"),
+                .product(name: "ContainerEngineRouter", package: "container-engine-api"),
                 .product(name: "ContainerEngineRuntimeSPI", package: "container-engine-api"),
                 .product(name: "ContainerEngineWire", package: "container-engine-api"),
                 .product(name: "Logging", package: "swift-log"),

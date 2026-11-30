@@ -1111,7 +1111,11 @@ actor ContainerDockerAttachSession: DockerHijackSession {
         }
         remainingSources -= 1
         if remainingSources == 0 {
-            await finish(exitCode: 0)
+            if waitForProcess {
+                startProcessWait()
+            } else {
+                await finish(exitCode: 0)
+            }
         }
     }
 

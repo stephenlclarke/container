@@ -22,6 +22,35 @@ import Testing
 @testable import ContainerAPIService
 
 struct ContainerDockerAttachSessionTests {
+    @Test func execReportsStatusAfterDrainingOutput() async throws {
+        let stdout = Pipe()
+        let session = ContainerDockerAttachSession(
+            input: nil,
+            runtimeOutputs: [(.standardOutput, stdout.fileHandleForReading)],
+            logReader: nil,
+            detachKeySequence: nil,
+            waitForProcess: true,
+            processWait: { 37 },
+            onDetach: {}
+        )
+        await session.start()
+        try stdout.fileHandleForWriting.write(contentsOf: Data("last output".utf8))
+        try stdout.fileHandleForWriting.close()
+
+        #expect(
+            try await collect(session.frames) == [
+                DockerStreamFrame(channel: .standardOutput, data: Data("last output".utf8))
+            ])
+        #expect(try await session.wait() == 37)
+    }
+
+    @Test func execEnvironmentDoesNotResolveBareNamesOnHost() {
+        #expect(
+            ContainerDockerExecController.mergeEnvironment(
+                ["HOME=/root", "MODE=original", "REMOVE=1"], ["MODE=value=with=equals", "REMOVE", "PATH"]
+            ) == ["HOME=/root", "MODE=value=with=equals"])
+    }
+
     @Test func bridgesRuntimeInputAndMultiplexedOutput() async throws {
         let input = Pipe()
         let stdout = Pipe()
