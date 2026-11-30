@@ -30,6 +30,10 @@ on:
         type: boolean
         description: "Regenerate protobuf sources and verify the checked-in output"
         default: true
+      sonar_pr_coverage:
+        type: boolean
+        description: "Generate exact-head SonarQube coverage on the existing PR Mac runner"
+        default: false
 
 jobs:
   linuxServiceWorkloads:
@@ -329,6 +333,32 @@ jobs:
         with:
           name: container-package
           path: ${{ github.workspace }}/outputs
+
+      - name: Generate exact-head SonarQube coverage
+        if: ${{ inputs.sonar_pr_coverage }}
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SWIFT_TEST_FLAGS: --no-parallel
+        run: |
+          set -euo pipefail
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          # The regular build tested the merge ref. SonarQube scans the PR head.
+          git switch --detach "$PR_HEAD"
+          make coverage-sonar
+          test -s coverage.xml
+          test -s coverage-reports/unit/coverage.lcov
+
+      - name: Upload exact-head SonarQube coverage
+        if: ${{ inputs.sonar_pr_coverage }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sonar-pr-coverage-${{ github.event.pull_request.head.sha }}
+          path: |
+            coverage-reports/unit/coverage.lcov
+            coverage.xml
+          if-no-files-found: error
+          retention-days: 7
 
   uploadPages:
     # Separate upload step required because upload-pages-artifact needs
