@@ -1,7 +1,14 @@
 name: SonarQube
 
 on:
-  pull_request:
+  workflow_call:
+    inputs:
+      use_pr_coverage_artifact:
+        type: boolean
+        default: false
+    secrets:
+      SONAR_TOKEN:
+        required: true
   push:
     branches: [main]
   workflow_dispatch:
@@ -18,10 +25,8 @@ jobs:
   analyze:
     name: Analyze Swift
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
-    runs-on: macos-26
+    runs-on: ${{ inputs.use_pr_coverage_artifact && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 90
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,9 +35,21 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Generate unit coverage
+        if: ${{ !inputs.use_pr_coverage_artifact }}
         env:
+          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
           SWIFT_TEST_FLAGS: --no-parallel
         run: make coverage-sonar
+
+      - name: Download exact-head coverage from the PR build
+        if: ${{ inputs.use_pr_coverage_artifact }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sonar-pr-coverage-${{ github.event.pull_request.head.sha }}
+          path: .
+
+      - name: Require nonempty coverage
+        run: test -s coverage.xml
 
       - name: Validate SonarQube project policy
         env:
@@ -118,7 +135,7 @@ jobs:
           jq -e '.paging.total == 0' <<< "${hotspots}" >/dev/null
 
       - name: Upload coverage evidence
-        if: always()
+        if: ${{ always() && !inputs.use_pr_coverage_artifact }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: sonar-coverage-${{ github.sha }}

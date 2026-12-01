@@ -35,8 +35,8 @@ struct ClusterCreateWorkersFlagTests {
     }
 
     @Test func resourceFlagsAreSeparateFromWorkers() throws {
-        let command = try ClusterCreate.parse(["--cpus", "4", "--memory", "8g", "--workers", "cpus=2"])
-        #expect(command.resourceFlags.cpus == 4)
+        let command = try ClusterCreate.parse(["--cpus", "1", "--memory", "8g", "--workers", "cpus=2"])
+        #expect(command.resourceFlags.cpus == 1)
         #expect(command.resourceFlags.memory == "8g")
         #expect(command.workers == [try WorkerGroup(count: 1, cpus: 2, memory: nil)])
     }

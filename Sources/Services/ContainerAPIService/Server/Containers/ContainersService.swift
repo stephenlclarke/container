@@ -3197,6 +3197,26 @@ public actor ContainersService {
         }
     }
 
+    func startDockerExec(
+        id: String,
+        startedAt: Date,
+        processID: String,
+        config: ProcessConfiguration,
+        stdio: [FileHandle?]
+    ) async throws {
+        try await withLifecycleMutation(id: id) {
+            let snapshot = try self._getContainerState(id: id).snapshot
+            guard snapshot.status == .running, snapshot.startedDate == startedAt else {
+                throw ContainerizationError(
+                    .invalidState,
+                    message: "container is no longer running the generation that created this exec instance"
+                )
+            }
+            try await self.createProcess(id: id, processID: processID, config: config, stdio: stdio)
+            try await self.startProcessImpl(id: id, processID: processID)
+        }
+    }
+
     private func startProcessImpl(id: String, processID: String) async throws {
         log.debug(
             "ContainersService: enter",

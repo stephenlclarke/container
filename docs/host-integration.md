@@ -86,3 +86,16 @@ hello
 This uses the same underlying DNS mechanism described in [Networking: Set up DNS-based
 container names](./networking.md#set-up-dns-based-container-names), just with
 `--localhost` pointing the domain at a host address instead of a container.
+
+## Run commands through the Docker Engine socket
+
+On the enhanced runtime, `container system status` shows the socket path in
+`engine.socket`. Pass that user-owned Unix socket to Docker CLI:
+
+```sh
+docker --host "unix://$socket" exec "$container_id" uname -m
+```
+
+Use `-i` for standard input, `-t` for a terminal, or `-d` to start without
+attaching. Docker receives the guest command's exit status for an attached
+command. An exec handle cannot start a command after its container restarts.
