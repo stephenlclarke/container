@@ -9,7 +9,8 @@ on:
     types: [opened, reopened, synchronize]
 
 concurrency:
-  group: pr-build-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # PR numbers distinguish same-named branches from different forks.
+  group: pr-build-${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
