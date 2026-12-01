@@ -35,6 +35,16 @@ class BazelEnvironmentTests(unittest.TestCase):
             self.assertEqual(command.call_args.kwargs['env'], bazel_environment(source))
             self.assertEqual(command.call_args.kwargs['timeout'], 60)
 
+    def test_hosted_scratch_does_not_expose_the_runner_environment(self):
+        hosted = dict(GITHUB_ACTIONS='true', RUNNER_ENVIRONMENT='github-hosted',
+                      RUNNER_TEMP='/hosted/tmp', TMPDIR='/unrelated', GH_TOKEN='synthetic')
+        clean = bazel_environment(hosted)
+        self.assertEqual(clean, dict(PATH=BUILD_PATH, TMPDIR='/hosted/tmp/cf/tmp/',
+                                     TMP='/hosted/tmp/cf/tmp/', TEMP='/hosted/tmp/cf/tmp/'))
+        with self.assertRaises(ValueError):
+            bazel_environment(dict(hosted, RUNNER_TEMP='relative'))
+        self.assertEqual(bazel_environment(dict(hosted, RUNNER_ENVIRONMENT='self-hosted'))['TMP'], BUILD_TEMP)
+
     def test_runner_filters_only_bazel_and_keeps_explicit_tracing_and_test_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -80,6 +80,14 @@ Additional dependencies are admitted only after the preceding layer passes. Runt
 
 ## Storage and evidence
 
+The fork's **Hosted ArgumentParser candidate** job uses GitHub's Apple Silicon
+runner and its temporary storage instead of the workstation SSD. It builds the
+two release modules, runs both source test suites and stages the configured
+outputs selected by the pinned Devcontainer tooling. The Actions download
+contains the compiled files, licence, metadata and checksums, not raw Bazel
+events. It is a candidate only: it cannot advance a consumer pin, qualify the
+VM runtime or publish a GitHub Release.
+
 `Tools/bazel/run.sh` checks the enrolled external SSD and the SHA-256 of Bazel 8.8.0 before running. Scratch and compiler outputs live in `/Volumes/SSD/cf/container-only`. Each invocation saves its source status, toolchain version and raw output, Bazel events and copied JUnit/test logs under `~/Library/Application Support/ContainerFamily/retained/container-only`. Bazel receives an allowlisted environment (identity, locale, Xcode selectors, revision and optional CI, plus fixed PATH/temporary directories). Scanner and notarization credentials stay in their separate dispatch processes. Explicit compiler tracing and test-fixture arguments remain supported; secrets must never be passed as Bazel arguments. Raw Bazel events are excluded from CI uploads. Commands run immediately, without a scheduler. The unattended artifact check stops only its own temporary workloads and restores Colima when it started it; it does not clear compiler caches or install a system package.
 
 ## Unattended artifact checkpoint

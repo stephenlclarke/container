@@ -27,18 +27,27 @@ case "${1:-}" in
 esac
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 repo="$(cd "$(dirname "$SELF_PATH")/../.." && pwd -P)"
-readonly volume=/Volumes/SSD
-readonly storage="$volume/cf/container-only"
-readonly retained="$HOME/Library/Application Support/ContainerFamily/retained/container-only"
-readonly enrollment="$HOME/Library/Application Support/ContainerFamily/retained/workflow/ssd-volume.uuid"
-[[ -f "$enrollment" ]] || { error 'Missing SSD enrollment.'; exit 2; }
-read -r expected_uuid < "$enrollment"
-metadata="$(/usr/sbin/diskutil info -plist "$volume")"
-actual_uuid="$(printf '%s' "$metadata" | /usr/bin/plutil -extract VolumeUUID raw -)"
-mount="$(printf '%s' "$metadata" | /usr/bin/plutil -extract MountPoint raw -)"
-internal="$(printf '%s' "$metadata" | /usr/bin/plutil -extract Internal raw -)"
-[[ "$actual_uuid" == "$expected_uuid" && "$mount" == "$volume" && "$internal" == false ]] || { error 'The enrolled external SSD is unavailable.'; exit 2; }
-readonly bazel="$volume/cf/bazel/bootstrap/bazel-8.8.0-darwin-arm64"
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == macOS &&
+        "${RUNNER_ARCH:-}" == ARM64 && "${RUNNER_TEMP:-}" == /* && -d "$RUNNER_TEMP" ]] ||
+        { error 'GitHub builds require a hosted Apple Silicon runner.'; exit 2; }
+    readonly storage="$RUNNER_TEMP/cf"
+    readonly retained="$storage/evidence"
+    readonly bazel="$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
+else
+    readonly volume=/Volumes/SSD
+    readonly storage="$volume/cf/container-only"
+    readonly retained="$HOME/Library/Application Support/ContainerFamily/retained/container-only"
+    readonly enrollment="$HOME/Library/Application Support/ContainerFamily/retained/workflow/ssd-volume.uuid"
+    [[ -f "$enrollment" ]] || { error 'Missing SSD enrollment.'; exit 2; }
+    read -r expected_uuid < "$enrollment"
+    metadata="$(/usr/sbin/diskutil info -plist "$volume")"
+    actual_uuid="$(printf '%s' "$metadata" | /usr/bin/plutil -extract VolumeUUID raw -)"
+    mount="$(printf '%s' "$metadata" | /usr/bin/plutil -extract MountPoint raw -)"
+    internal="$(printf '%s' "$metadata" | /usr/bin/plutil -extract Internal raw -)"
+    [[ "$actual_uuid" == "$expected_uuid" && "$mount" == "$volume" && "$internal" == false ]] || { error 'The enrolled external SSD is unavailable.'; exit 2; }
+    readonly bazel="$volume/cf/bazel/bootstrap/bazel-8.8.0-darwin-arm64"
+fi
 readonly expected_sha=f0ac192aba2ccaa373cdfd527d4c407cc492c1296a2f11a4b67563e4d5aa9acb
 read -r version < "$repo/.bazelversion"
 [[ "$version" == 8.8.0 ]] || { error 'Unsupported Bazel version.'; exit 2; }
@@ -64,6 +73,11 @@ git diff --binary HEAD > "$retained/$run_id.diff"
 find Tools/bazel Tools/ContainerSemanticHelper -type f -exec /usr/bin/shasum -a 256 {} \; > "$retained/$run_id.inputs.sha256"
 /usr/bin/shasum -a 256 MODULE.bazel MODULE.bazel.lock BUILD.bazel .bazelrc .bazelversion Package.swift Package.resolved Makefile >> "$retained/$run_id.inputs.sha256"
 extra=()
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    case "$command_name" in
+        build|test|coverage|aquery|cquery) extra+=("--disk_cache=$storage/cache") ;;
+    esac
+fi
 case "$command_name" in
     build|test|coverage) extra+=("--build_event_json_file=$retained/$run_id.events.json") ;;
     shutdown) exec /usr/bin/python3 "$repo/Tools/bazel/bazel_environment.py" "$bazel" --output_user_root="$storage/output" shutdown ;;

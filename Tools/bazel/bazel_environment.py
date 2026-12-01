@@ -17,7 +17,13 @@ def bazel_environment(source: Mapping[str, str]) -> dict[str, str]:
     # Bazel records client_env in its event stream. Never inherit credentials,
     # including unknown names; quality/notary dispatch keeps its own environment.
     environment = {key: value for key, value in source.items() if key in BUILD_VARIABLES}
-    environment.update(PATH=BUILD_PATH, TMPDIR=BUILD_TEMP, TMP=BUILD_TEMP, TEMP=BUILD_TEMP)
+    temp = BUILD_TEMP
+    if source.get('GITHUB_ACTIONS') == 'true' and source.get('RUNNER_ENVIRONMENT') == 'github-hosted':
+        runner_temp = source.get('RUNNER_TEMP', '')
+        if not os.path.isabs(runner_temp):
+            raise ValueError('hosted runner requires an absolute temporary directory')
+        temp = os.path.join(runner_temp, 'cf/tmp/')
+    environment.update(PATH=BUILD_PATH, TMPDIR=temp, TMP=temp, TEMP=temp)
     return environment
 
 

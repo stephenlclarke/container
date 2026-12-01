@@ -1,0 +1,132 @@
+name: Hosted ArgumentParser candidate
+
+on:
+  push:
+    branches: [build/container-only-bazel, main]
+    paths:
+      - ".github/workflows/hosted-argument-parser.yml"
+      - "Tools/bazel/**"
+      - ".bazel*"
+      - "BUILD.bazel"
+      - "MODULE.bazel*"
+      - "Package.resolved"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-argument-parser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    if: github.repository == 'stephenlclarke/container'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: "1"
+    defaults:
+      run:
+        working-directory: producer
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: producer
+          persist-credentials: false
+      - name: Check out the consumer's configured-output selector
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: stephenlclarke/devcontainer
+          ref: 73c5006137501dc45f92d1a77d1c4edcd0917b5f
+          path: consumer
+          persist-credentials: false
+      - name: Verify hosted tools
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(xcodebuild -version)" == $'Xcode 27.0\nBuild version 27A266a' ]]
+          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 27.0 ]]
+          swiftc="$(xcrun -f swiftc)"
+          printf '%s  %s\n' 84b410d8143298f90ab0b721d488dab90e2fdbf23577ae6186162832a1155cb7 "$swiftc" | shasum -a 256 -c -
+          curl -fsSL --retry 3 https://releases.bazel.build/8.8.0/release/bazel-8.8.0-darwin-arm64 -o "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
+          chmod 700 "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
+          python3 -m unittest discover -s Tools/bazel -p test_bazel_environment.py
+      - name: Build the pinned release modules
+        run: |
+          Tools/bazel/run.sh build --config=release \
+            @swiftpkg_swift_argument_parser//:ArgumentParserToolInfo.rspm \
+            @swiftpkg_swift_argument_parser//:ArgumentParser.rspm
+      - name: Run both upstream source suites
+        run: |
+          set -euo pipefail
+          for suite in ArgumentParserToolInfoTests ArgumentParserUnitTests; do
+            Tools/bazel/run.sh test "@swiftpkg_swift_argument_parser//:${suite}.rspm"
+          done
+      - name: Stage the exact outputs selected by the consumer
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          root = Path.cwd()
+          consumer = root.parent / "consumer"
+          sys.path.insert(0, str(consumer / "Tools/bazel/artifacts"))
+          import argument_parser as layer
+
+          source = layer.pinned_revision(root)
+          if source != layer.pinned_revision(consumer):
+              raise ValueError("ArgumentParser source differs from the consumer pin")
+          def info(name):
+              output = subprocess.check_output([root / "Tools/bazel/run.sh", "info", name], text=True)
+              return Path(output.splitlines()[-1])
+          base = info("output_base")
+          files = layer.output_files(root, info("execution_root"), base)
+          external = base / "external/+dependencies+swiftpkg_swift_argument_parser"
+          if layer.file_digest(external / "BUILD.bazel") != layer.PRODUCER_BUILD_SHA256:
+              raise ValueError("generated build differs from the consumer contract")
+          for name in ("LICENSE.txt", "pkg_info.json"):
+              files[name] = (external / name).read_bytes()
+          if set(files) != set(layer.FILES):
+              raise ValueError("candidate file set differs from the consumer contract")
+          layer.clean_source(root, os.environ["GITHUB_SHA"])
+          out = Path(os.environ["RUNNER_TEMP"]) / "candidate"
+          out.mkdir()
+          for name, data in files.items():
+              (out / name).write_bytes(data)
+          evidence = Path(os.environ["RUNNER_TEMP"]) / "cf/evidence"
+          events = sorted(evidence.glob("*.events.json"))
+          if len(events) != 3:
+              raise ValueError("expected one build and two test event streams")
+          suites = []
+          for path in events:
+              for line in path.open():
+                  event = json.loads(line)
+                  if "testSummary" in event:
+                      if event["testSummary"]["overallStatus"] != "PASSED":
+                          raise ValueError("source test did not pass")
+                      suites.append(event["id"]["testSummary"]["label"].split("//:")[-1])
+          if sorted(suites) != ["ArgumentParserToolInfoTests.rspm", "ArgumentParserUnitTests.rspm"]:
+              raise ValueError("missing or unexpected ArgumentParser test summary")
+          receipt = {"producer": os.environ["GITHUB_SHA"], "source": source,
+                     "tests": sorted(suites),
+                     "consumer": subprocess.check_output(["git", "-C", consumer, "rev-parse", "HEAD"], text=True).strip(),
+                     "swiftcSHA256": layer.file_digest(Path(subprocess.check_output(["xcrun", "-f", "swiftc"], text=True).strip())),
+                     "events": {path.name: layer.file_digest(path) for path in events},
+                     "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
+          (out / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
+          PY
+      - name: Retain candidate bytes, not a release
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: argument-parser-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate
+          if-no-files-found: error
+          retention-days: 30
