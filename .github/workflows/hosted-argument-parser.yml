@@ -54,6 +54,12 @@ jobs:
           curl -fsSL --retry 3 https://releases.bazel.build/8.8.0/release/bazel-8.8.0-darwin-arm64 -o "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           chmod 700 "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           python3 -m unittest discover -s Tools/bazel -p test_bazel_environment.py
+      - name: Locate the runner-owned Bazel output before building
+        run: |
+          set -euo pipefail
+          output_base="$(/bin/bash Tools/bazel/run.sh info output_base | tail -n 1)"
+          [[ -d "$output_base" && "$output_base" == "$RUNNER_TEMP/cf/output/"* ]]
+          printf 'HOSTED_OUTPUT_BASE=%s\n' "$output_base" >> "$GITHUB_ENV"
       - name: Build the pinned release modules
         run: |
           Tools/bazel/run.sh build --config=release \
@@ -87,7 +93,7 @@ jobs:
           def info(name):
               output = subprocess.check_output([root / "Tools/bazel/run.sh", "info", name], text=True)
               return Path(output.splitlines()[-1])
-          base = info("output_base")
+          base = Path(os.environ["HOSTED_OUTPUT_BASE"])
           files = layer.output_files(root, info("execution_root"), base)
           external = base / "external/+dependencies+swiftpkg_swift_argument_parser"
           if layer.file_digest(external / "BUILD.bazel") != layer.PRODUCER_BUILD_SHA256:

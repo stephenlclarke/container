@@ -72,19 +72,20 @@ printf 'Evidence: %s/%s.log\n' "$retained" "$run_id"
 git diff --binary HEAD > "$retained/$run_id.diff"
 find Tools/bazel Tools/ContainerSemanticHelper -type f -exec /usr/bin/shasum -a 256 {} \; > "$retained/$run_id.inputs.sha256"
 /usr/bin/shasum -a 256 MODULE.bazel MODULE.bazel.lock BUILD.bazel .bazelrc .bazelversion Package.swift Package.resolved Makefile >> "$retained/$run_id.inputs.sha256"
-extra=()
+# Bash 3 on macOS treats expansion of an empty array as unset under nounset.
+command_options=("--repository_cache=$storage/repositories")
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     case "$command_name" in
-        build|test|coverage|aquery|cquery) extra+=("--disk_cache=$storage/cache") ;;
+        build|test|coverage|aquery|cquery) command_options+=("--disk_cache=$storage/cache") ;;
     esac
 fi
 case "$command_name" in
-    build|test|coverage) extra+=("--build_event_json_file=$retained/$run_id.events.json") ;;
+    build|test|coverage) command_options+=("--build_event_json_file=$retained/$run_id.events.json") ;;
     shutdown) exec /usr/bin/python3 "$repo/Tools/bazel/bazel_environment.py" "$bazel" --output_user_root="$storage/output" shutdown ;;
 esac
 set +e
 /usr/bin/python3 "$repo/Tools/bazel/bazel_environment.py" "$bazel" --output_user_root="$storage/output" "$command_name" \
-    --repository_cache="$storage/repositories" "${extra[@]}" "$@" 2>&1 | tee "$retained/$run_id.log"
+    "${command_options[@]}" "$@" 2>&1 | tee "$retained/$run_id.log"
 status=${PIPESTATUS[0]}
 set -e
 if [[ -f "$retained/$run_id.events.json" ]]; then
