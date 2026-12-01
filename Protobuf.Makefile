@@ -21,7 +21,7 @@ BUILDER_SHIM_REPO ?= https://github.com/stephenlclarke/container-builder-shim.gi
 # Protocol generation consumes source, whereas Package.swift records an OCI
 # image tag. Keep the source revision immutable and paired with that image;
 # current-* image tags are deliberately not Git refs.
-BUILDER_SHIM_SOURCE_REF ?= 06f0e577169da0633aec30100f30e5a41d413116
+BUILDER_SHIM_SOURCE_REF ?= 865c4e9a2489448d6fbef2de2b162c63f35fd92e
 PROTOC_VERSION := 26.1
 
 # Protoc binary installation
