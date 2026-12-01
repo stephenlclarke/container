@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: stephenlclarke/devcontainer
-          ref: 73c5006137501dc45f92d1a77d1c4edcd0917b5f
+          ref: 04f85cf11500b5e7eef9e60120fc268ad331ae8d
           path: consumer
           persist-credentials: false
       - name: Verify hosted tools
@@ -54,6 +54,7 @@ jobs:
           curl -fsSL --retry 3 https://releases.bazel.build/8.8.0/release/bazel-8.8.0-darwin-arm64 -o "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           chmod 700 "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           python3 -m unittest discover -s Tools/bazel -p test_bazel_environment.py
+          (cd ../consumer/Tools/bazel && python3 -m unittest artifacts.test_argument_parser)
       - name: Locate the runner-owned Bazel output before building
         run: |
           set -euo pipefail
@@ -70,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           for suite in ArgumentParserToolInfoTests ArgumentParserUnitTests; do
-            Tools/bazel/run.sh test "@swiftpkg_swift_argument_parser//:${suite}.rspm"
+            Tools/bazel/run.sh test --config=release "@swiftpkg_swift_argument_parser//:${suite}.rspm"
           done
       - name: Stage the exact outputs selected by the consumer
         run: |
