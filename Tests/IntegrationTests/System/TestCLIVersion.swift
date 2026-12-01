@@ -68,7 +68,7 @@ struct TestCLIVersion {
             #expect(!lines[0].contains("COMPONENT"))
             #expect(lines.contains(where: { $0.hasPrefix("  version: ") }))
             #expect(!result.output.contains("version:  "))
-            #expect(result.output.contains("ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:07243409feeb6dd902fc9a5498f544e1bf1593cea41728644e384d971e665459"))
+            #expect(result.output.contains("ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:2884c9edde0bf286d7d485b0ba8f50b3eef3bc520fa02982d040b921f0c4db97"))
 
             let expected = expectedBuildType()
             #expect(lines.contains(where: { $0.contains("build") && $0.contains(expected) }))
@@ -86,8 +86,8 @@ struct TestCLIVersion {
             #expect(!decoded[0].version.isEmpty)
             #expect(!decoded[0].commit.isEmpty)
             #expect(decoded[0].builderShimRepository == "ghcr.io/stephenlclarke/container-builder-shim/builder")
-            #expect(decoded[0].builderShimVersion == "current-46629033653-680de835f5a2")
-            #expect(decoded[0].builderShimDigest == "sha256:07243409feeb6dd902fc9a5498f544e1bf1593cea41728644e384d971e665459")
+            #expect(decoded[0].builderShimVersion == "current-46700322467-06f0e577169d")
+            #expect(decoded[0].builderShimDigest == "sha256:2884c9edde0bf286d7d485b0ba8f50b3eef3bc520fa02982d040b921f0c4db97")
             #expect(decoded[0].runtimeCapabilitySchemaVersion == 1)
             #expect(
                 decoded[0].runtimeCapabilities == [
@@ -135,7 +135,7 @@ struct TestCLIVersion {
             #expect(lines.contains(where: { $0.contains("builder-shim") }))
             #expect(lines.contains("  runtime-capability-schema: 1"))
             #expect(lines.contains(where: { $0.hasPrefix("  runtime-capabilities: ") }))
-            #expect(result.output.contains("ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:07243409feeb6dd902fc9a5498f544e1bf1593cea41728644e384d971e665459"))
+            #expect(result.output.contains("ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:2884c9edde0bf286d7d485b0ba8f50b3eef3bc520fa02982d040b921f0c4db97"))
         }
     }
 

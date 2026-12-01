@@ -97,7 +97,7 @@ struct ConfigurationLoaderTests {
             #expect(config.container.dns?.options == nil)
             #expect(config.dns.domain == nil)
             #expect(config.build.image == BuildConfig.defaultImage)
-            #expect(config.build.image == "ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:07243409feeb6dd902fc9a5498f544e1bf1593cea41728644e384d971e665459")
+            #expect(config.build.image == "ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:2884c9edde0bf286d7d485b0ba8f50b3eef3bc520fa02982d040b921f0c4db97")
             #expect(config.vminit.image == ReleaseVersion.vminitImage())
             #expect(!config.kernel.binaryPath.isEmpty)
             #expect(!config.kernel.url.absoluteString.isEmpty)
