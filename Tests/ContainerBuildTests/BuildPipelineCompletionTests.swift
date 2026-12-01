@@ -14,11 +14,35 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
+import Foundation
 import Testing
 
 @testable import ContainerBuild
 
 struct BuildPipelineCompletionTests {
+    @Test(arguments: [false, true])
+    func acknowledgesOutputRegardlessOfTerminalVisibility(quiet: Bool) async throws {
+        let pipe = Pipe()
+        let handler = try BuildStdio(quiet: quiet, output: pipe.fileHandleForWriting)
+        let (messages, sender) = AsyncStream<ClientStream>.makeStream()
+        var packet = ServerStream()
+        packet.buildID = "quiet-build"
+        packet.io.data = Data("builder output".utf8)
+
+        try await handler.handle(sender, packet)
+        sender.finish()
+        try pipe.fileHandleForWriting.close()
+
+        var replies = messages.makeAsyncIterator()
+        let reply = try #require(await replies.next())
+        #expect(reply.buildID == packet.buildID)
+        #expect(reply.command.id == packet.buildID)
+        #expect(!reply.command.command.isEmpty)
+        #expect(await replies.next() == nil)
+        let output = try pipe.fileHandleForReading.readToEnd() ?? Data()
+        #expect(output == (quiet ? Data() : packet.io.data))
+    }
+
     @Test
     func commandCompleteEndsTheBuildPipeline() {
         var completion = Com_Apple_Container_Build_V1_RunComplete()
