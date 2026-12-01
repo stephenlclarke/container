@@ -79,6 +79,7 @@ jobs:
           image=$(docker image inspect --format '{{.Id}}' offline-builder:verify)
           [[ $image == "$expected_config" ]]
           actual=$(docker run --rm --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --tmpfs /var/log:rw,nosuid,nodev,noexec,size=1m \
             --entrypoint /usr/local/bin/container-builder-shim "$image" --version)
           version=$(jq -er '.image.tag' "$proof")
           [[ $actual == *" version $version" ]]
