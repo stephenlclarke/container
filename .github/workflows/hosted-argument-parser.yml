@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: stephenlclarke/devcontainer
-          ref: 04f85cf11500b5e7eef9e60120fc268ad331ae8d
+          ref: 132803eef828140905af46547fb34456d416b686
           path: consumer
           persist-credentials: false
       - name: Verify hosted tools
@@ -77,7 +77,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib
           import json
           import os
           from pathlib import Path
@@ -102,17 +101,13 @@ jobs:
           base = Path(os.environ["HOSTED_OUTPUT_BASE"])
           files = layer.output_files(root, info("execution_root"), base)
           external = base / "external/+dependencies+swiftpkg_swift_argument_parser"
-          if layer.file_digest(external / "BUILD.bazel") != layer.PRODUCER_BUILD_SHA256:
-              raise ValueError("generated build differs from the consumer contract")
           for name in ("LICENSE.txt", "pkg_info.json"):
               files[name] = (external / name).read_bytes()
-          if set(files) != set(layer.FILES):
-              raise ValueError("candidate file set differs from the consumer contract")
           layer.clean_source(root, os.environ["GITHUB_SHA"])
           out = Path(os.environ["RUNNER_TEMP"]) / "candidate"
           out.mkdir()
-          for name, data in files.items():
-              (out / name).write_bytes(data)
+          archive, verified = layer.stage_compiled_archive(root, out, os.environ["GITHUB_SHA"], source,
+                                                           external / "BUILD.bazel", files)
           evidence = Path(os.environ["RUNNER_TEMP"]) / "cf/evidence"
           events = sorted(evidence.glob("*.events.json"))
           if len(events) != 3:
@@ -130,17 +125,23 @@ jobs:
           receipt = {"producer": os.environ["GITHUB_SHA"], "source": source,
                      "tests": sorted(suites),
                      "consumer": subprocess.check_output(["git", "-C", consumer, "rev-parse", "HEAD"], text=True).strip(),
-                     "swiftcSHA256": layer.file_digest(Path(subprocess.check_output(["xcrun", "-f", "swiftc"], text=True).strip())),
+                     "swiftcSHA256": verified["manifest"]["toolchain"]["swiftcSHA256"],
+                     "archive": archive.name, "archiveSHA256": verified["archiveSHA256"],
                      "events": {path.name: layer.file_digest(path) for path in events},
-                     "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
+                     "files": verified["manifest"]["files"]}
           (out / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
           PY
       - name: Verify the public API against the staged release archives
         run: |
           set -euo pipefail
-          candidate="$RUNNER_TEMP/candidate"
+          bundle="$RUNNER_TEMP/candidate"
           probe=$(mktemp -d "$RUNNER_TEMP/argument-parser-client.XXXXXXXX")
           cd "$probe"
+          archive=swift-argument-parser-darwin-arm64-opt.tar.gz
+          expected=$(jq -er --arg name "$archive" 'select(.archive == $name) | .archiveSHA256' "$bundle/candidate.json")
+          printf '%s  %s\n' "$expected" "$bundle/$archive" | shasum -a 256 -c -
+          tar -xzf "$bundle/$archive"
+          candidate="$probe/argument-parser"
           cat > main.swift <<'SWIFT'
           import ArgumentParser
           struct Probe: ParsableCommand {
