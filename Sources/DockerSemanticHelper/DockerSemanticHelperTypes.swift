@@ -19,9 +19,9 @@ import Foundation
 public enum DockerSemanticHelperProvenance {
     public static let protocolVersion: UInt16 = 2
     public static let helperVersion = "2"
-    public static let goVersion = "go1.25.6"
+    public static let goVersion = "go1.27.4"
     public static let goDarwinARM64ArchiveSHA256 =
-        "984521ae978a5377c7d782fd2dd953291840d7d3d0bd95781a1f32f16d94a006"
+        "91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4"
     public static let mobyTag = "docker-v29.2.1"
     public static let mobyCommit = "6bc6209b88a7a834c91f77d848e025c79e0227a1"
     public static let mobyTemplatesSHA256 =
