@@ -1,0 +1,94 @@
+name: Released builder input
+
+on:
+  pull_request:
+    branches: [main, fix/refresh-stack-inputs]
+    paths: &inputs
+      - .github/workflows/offline-builder.yml
+      - assets/builder-release.lock.json
+      - Package.swift
+      - Protobuf.Makefile
+  push:
+    branches: [main, fix/refresh-stack-inputs]
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'stephenlclarke/container'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify and download the pinned release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_ARCH" == ARM64 && "$RUNNER_OS" == Linux ]]
+          repo=stephenlclarke/container-builder-shim
+          version=$(sed -n 's/^let builderShimVersion = .* ?? "\([^"]*\)"$/\1/p' Package.swift)
+          digest=$(sed -n 's/^let builderShimDigest = .* ?? "\([^"]*\)"$/\1/p' Package.swift)
+          source=$(sed -n 's/^BUILDER_SHIM_SOURCE_REF ?= //p' Protobuf.Makefile)
+          [[ $version =~ ^current-[0-9]+-[0-9a-f]{12}$ && $digest =~ ^sha256:[0-9a-f]{64}$ && $source =~ ^[0-9a-f]{40}$ ]]
+          tag="builder-$version"
+          lock="$GITHUB_WORKSPACE/assets/builder-release.lock.json"
+          mkdir -m 700 "$RUNNER_TEMP/builder-input"
+          cd "$RUNNER_TEMP/builder-input"
+          gh api "repos/$repo/git/ref/tags/$tag" | jq -e --arg sha "$source" '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          gh api "repos/$repo/releases/tags/$tag" > release.json
+          jq -e --slurpfile lock "$lock" --arg tag "$tag" '
+            .id == $lock[0].releaseID and .tag_name == $tag and .draft == false and
+            .author.login == "github-actions[bot]" and
+            (.assets as $assets | all($lock[0].assets | to_entries[];
+              . as $p | [$assets[] | select(.name == $p.key) | {id, bytes:.size, digest, state}] ==
+              [{id:$p.value.id, bytes:$p.value.bytes, digest:("sha256:" + $p.value.sha256), state:"uploaded"}]))' release.json
+          for name in builder.oci.tar container-builder-shim-current-image.json; do
+            id=$(jq -er --arg name "$name" '.assets[$name].id' "$lock")
+            gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" > "$name"
+            jq -er --arg name "$name" '.assets[$name].sha256 + "  " + $name' "$lock" | sha256sum --check
+          done
+          jq -e --slurpfile lock "$lock" --arg repo "$repo" --arg source "$source" --arg version "$version" --arg digest "$digest" '
+            .schema == 1 and .source == {repository:$repo, ref:$source} and
+            .image == {repository:("ghcr.io/" + $repo + "/builder"), tag:$version, digest:$digest} and
+            .archive == {name:"builder.oci.tar", bytes:$lock[0].assets["builder.oci.tar"].bytes,
+                         sha256:$lock[0].assets["builder.oci.tar"].sha256}' container-builder-shim-current-image.json
+
+      - name: Verify the OCI index and run the released binary offline
+        run: |
+          set -euo pipefail
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          cd "$RUNNER_TEMP/builder-input"
+          proof=container-builder-shim-current-image.json
+          ref=$(jq -er '.image.repository + ":" + .image.tag' "$proof")
+          skopeo copy --all --preserve-digests "oci-archive:builder.oci.tar:$ref" "oci:layout:builder"
+          skopeo inspect --raw oci:layout:builder > root.json
+          jq -er '.image.digest | sub("^sha256:";"") + "  root.json"' "$proof" | sha256sum --check
+          manifest=$(jq -er '[.manifests[] | select(.platform.os=="linux" and .platform.architecture=="arm64")] | select(length==1) | .[0].digest' root.json)
+          [[ $manifest =~ ^sha256:[0-9a-f]{64}$ ]]
+          expected_config=$(jq -er '.config.digest' "layout/blobs/sha256/${manifest#sha256:}")
+          skopeo --override-os linux --override-arch arm64 copy oci:layout:builder docker-daemon:offline-builder:verify
+          image=$(docker image inspect --format '{{.Id}}' offline-builder:verify)
+          [[ $image == "$expected_config" ]]
+          actual=$(docker run --rm --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --entrypoint /usr/local/bin/container-builder-shim "$image" --version)
+          version=$(jq -er '.image.tag' "$proof")
+          [[ $actual == *" version $version" ]]
+          jq -n --slurpfile release release.json --slurpfile proof "$proof" --arg consumer "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" \
+            --arg manifest "$manifest" --arg config "$image" --arg actual "$actual" \
+            '{schema:1,scope:"offline-builder-version",consumer:$consumer,releaseID:$release[0].id,
+              input:$proof[0],arm64Manifest:$manifest,config:$config,versionOutput:$actual}' > offline-builder-result.json
+      - name: Retain input verification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: offline-builder-result
+          path: ${{ runner.temp }}/builder-input/offline-builder-result.json
+          if-no-files-found: error
