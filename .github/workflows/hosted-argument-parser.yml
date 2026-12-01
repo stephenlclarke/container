@@ -62,17 +62,17 @@ jobs:
           output_base="$(tail -n 1 "$RUNNER_TEMP/container-output-base.log")"
           [[ -d "$output_base" && "$output_base" == "$RUNNER_TEMP/cf/output/"* ]]
           printf 'HOSTED_OUTPUT_BASE=%s\n' "$output_base" >> "$GITHUB_ENV"
-      - name: Build the pinned release modules
+      - name: Run both upstream suites with optimisations and test access
+        run: |
+          set -euo pipefail
+          for suite in ArgumentParserToolInfoTests ArgumentParserUnitTests; do
+            Tools/bazel/run.sh test --config=release --features=swift.enable_testing "@swiftpkg_swift_argument_parser//:${suite}.rspm"
+          done
+      - name: Build the pinned release modules without test access
         run: |
           Tools/bazel/run.sh build --config=release \
             @swiftpkg_swift_argument_parser//:ArgumentParserToolInfo.rspm \
             @swiftpkg_swift_argument_parser//:ArgumentParser.rspm
-      - name: Run both upstream source suites
-        run: |
-          set -euo pipefail
-          for suite in ArgumentParserToolInfoTests ArgumentParserUnitTests; do
-            Tools/bazel/run.sh test --config=release "@swiftpkg_swift_argument_parser//:${suite}.rspm"
-          done
       - name: Stage the exact outputs selected by the consumer
         run: |
           set -euo pipefail
@@ -135,6 +135,31 @@ jobs:
                      "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
           (out / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
           PY
+      - name: Verify the public API against the staged release archives
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/candidate"
+          probe=$(mktemp -d "$RUNNER_TEMP/argument-parser-client.XXXXXXXX")
+          cd "$probe"
+          cat > main.swift <<'SWIFT'
+          import ArgumentParser
+          struct Probe: ParsableCommand {
+              @Option var value: String
+              func run() throws { print(value) }
+          }
+          Probe.main()
+          SWIFT
+          swiftc=(xcrun --sdk macosx swiftc -target arm64-apple-macosx15.0 -I "$candidate" -module-cache-path "$probe/cache")
+          "${swiftc[@]}" -O main.swift "$candidate/libArgumentParser.rspm.__impl.a" \
+            "$candidate/libArgumentParserToolInfo.rspm.__impl.a" -o probe
+          result=$(./probe --value release-candidate)
+          test "$result" = release-candidate
+          printf '%s\n' '@testable import ArgumentParser' > private.swift
+          if "${swiftc[@]}" -typecheck private.swift > private.log 2>&1; then
+            echo 'Release module unexpectedly allows test access' >&2
+            exit 1
+          fi
+          grep -F "module 'ArgumentParser' was not compiled for testing" private.log
       - name: Retain candidate bytes, not a release
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
