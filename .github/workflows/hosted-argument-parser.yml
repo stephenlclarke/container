@@ -57,7 +57,8 @@ jobs:
       - name: Locate the runner-owned Bazel output before building
         run: |
           set -euo pipefail
-          output_base="$(/bin/bash Tools/bazel/run.sh info output_base | tail -n 1)"
+          /bin/bash Tools/bazel/run.sh info output_base | tee "$RUNNER_TEMP/container-output-base.log"
+          output_base="$(tail -n 1 "$RUNNER_TEMP/container-output-base.log")"
           [[ -d "$output_base" && "$output_base" == "$RUNNER_TEMP/cf/output/"* ]]
           printf 'HOSTED_OUTPUT_BASE=%s\n' "$output_base" >> "$GITHUB_ENV"
       - name: Build the pinned release modules
@@ -91,8 +92,12 @@ jobs:
           if source != layer.pinned_revision(consumer):
               raise ValueError("ArgumentParser source differs from the consumer pin")
           def info(name):
-              output = subprocess.check_output([root / "Tools/bazel/run.sh", "info", name], text=True)
-              return Path(output.splitlines()[-1])
+              result = subprocess.run([root / "Tools/bazel/run.sh", "info", name],
+                                      stdout=subprocess.PIPE, text=True)
+              if result.returncode:
+                  print(result.stdout, file=sys.stderr)
+                  result.check_returncode()
+              return Path(result.stdout.splitlines()[-1])
           base = Path(os.environ["HOSTED_OUTPUT_BASE"])
           files = layer.output_files(root, info("execution_root"), base)
           external = base / "external/+dependencies+swiftpkg_swift_argument_parser"

@@ -76,7 +76,8 @@ find Tools/bazel Tools/ContainerSemanticHelper -type f -exec /usr/bin/shasum -a 
 command_options=("--repository_cache=$storage/repositories")
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     case "$command_name" in
-        build|test|coverage|aquery|cquery) command_options+=("--disk_cache=$storage/cache") ;;
+        # Bazel info also inherits build flags, including the SSD cache in .bazelrc.
+        build|test|coverage|aquery|cquery|info) command_options+=("--disk_cache=$storage/cache") ;;
     esac
 fi
 case "$command_name" in
