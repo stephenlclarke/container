@@ -41,6 +41,9 @@ jobs:
       - name: Test formula updater
         run: python3 -m unittest discover scripts -p 'test_update_homebrew_formula.py'
 
+      - name: Test package identity and cluster-shim admission
+        run: Tests/ScriptTests/TestVerifyDeveloperIDArchive.sh
+
       - name: Validate Ruby syntax
         run: ruby -c Formula/container.rb
 
@@ -58,6 +61,17 @@ jobs:
             expected = %r{\Ahttps://github[.]com/stephenlclarke/container/releases/download/homebrew-main-[0-9]+-[0-9a-f]{12}/container-homebrew-main-release-arm64[.]tar[.]gz\z}
             abort "container formula must use an immutable package URL: #{url}" unless expected.match?(url)
             abort "container system start is a one-shot launcher and must not use KeepAlive" if formula.service.keep_alive?
+            steps = formula.class.post_install_steps
+            abort "unexpected post-install operations" unless steps.map { |s| s["type"] } == %w[run remove symlink]
+            _, remove, link = steps
+            target = { "base" => "libexec", "path" => "container-plugins/compose" }
+            source = { "base" => "homebrew_prefix", "path" => "opt/container-compose/libexec/container-plugins/compose" }
+            guards = link.fetch("guards")
+            abort "plugin replacement is not guarded by Compose presence" unless guards.size == 1 &&
+              guards.first.slice("base", "path", "condition") == source.merge("condition" => "if_exists") &&
+              remove["guards"] == guards
+            abort "plugin operation targets changed" unless remove["paths"] == [target] &&
+              link["source"] == source && link["target"] == target
           '
 
       - name: Audit formula

@@ -45,6 +45,11 @@ and [release policy](https://github.com/stephenlclarke/container-compose/blob/ma
 `container system version` reports the exact runtime, `containerization`, and
 builder-shim revisions in an installed package.
 
+The prebuilt workflow downloads the published archive and checksum and compares
+them with the signed build. A retry must match both files. If signing produces
+different bytes, start a new workflow run for a new tag. Do not replace assets
+that a consumer may already have pinned.
+
 As of 15 September 2026, source-bearing `main` revision `ef78345f59fd`
 passes the merge build, SonarQube, signed Prebuilt Binaries, and downstream
 matched-stack publication. Recent exact-main SonarQube analyses report an `OK`

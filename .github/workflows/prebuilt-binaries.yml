@@ -118,11 +118,20 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  cluster_shim:
+    name: Build cluster-shim
+    needs: changes
+    if: github.repository == 'stephenlclarke/container' && needs.changes.outputs.heavy == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cluster-shim.yml
+
   package:
     name: Package ${{ github.ref_name }}
     needs:
       - changes
       - linux_service_workloads
+      - cluster_shim
     if: >
       github.repository == 'stephenlclarke/container' &&
       needs.changes.outputs.heavy == 'true' &&
@@ -141,6 +150,12 @@ jobs:
         with:
           name: linux-service-workloads
           path: .
+
+      - name: Download cluster-shim from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cluster-shim
+          path: cluster-shim/bin
 
       - name: Select package lane
         id: lane
@@ -328,14 +343,19 @@ jobs:
       - name: Build package
         env:
           CONTAINER_SERVICE_WORKLOADS_PREBUILT: "true"
+          CLUSTER_SHIM_BINARY: cluster-shim/bin/cluster-shim
+          ARCHIVE: ${{ runner.temp }}/${{ steps.lane.outputs.asset }}
+        shell: bash
         run: |
+          set -euo pipefail
+          test -s "$CLUSTER_SHIM_BINARY"
           make package \
             BUILD_CONFIGURATION="${{ steps.lane.outputs.configuration }}" \
-            HOMEBREW_ARCHIVE="${RUNNER_TEMP}/${{ steps.lane.outputs.asset }}" \
+            HOMEBREW_ARCHIVE="$ARCHIVE" \
             CODESIGN_OPTS="--force --keychain ${DEVELOPER_ID_KEYCHAIN} --sign ${DEVELOPER_ID_APPLICATION_IDENTITY} --timestamp --options runtime"
 
       - name: Verify Developer ID signed package
-        run: scripts/verify-developer-id-archive.sh "${RUNNER_TEMP}/${{ steps.lane.outputs.asset }}"
+        run: scripts/verify-developer-id-archive.sh "${RUNNER_TEMP}/${{ steps.lane.outputs.asset }}" cluster-shim/bin/cluster-shim
 
       - name: Remove Developer ID signing keychain
         if: always()
@@ -418,18 +438,20 @@ jobs:
               --target "$GITHUB_SHA" \
               --title "${RELEASE_NAME}" \
               --notes-file "$notes" \
-              --prerelease
-          else
-            gh release edit "$RELEASE_TAG" \
-              --title "${RELEASE_NAME}" \
-              --notes-file "$notes" \
-              --prerelease
+              --prerelease \
+              "${RUNNER_TEMP}/${ASSET}" "${RUNNER_TEMP}/${ASSET}.sha256"
           fi
 
-          gh release upload "$RELEASE_TAG" \
-            "${RUNNER_TEMP}/${ASSET}" \
-            "${RUNNER_TEMP}/${ASSET}.sha256" \
-            --clobber
+          # Published tags are dependency pins. A different signed build needs a new run number.
+          test "$(git ls-remote --tags --refs origin "refs/tags/$RELEASE_TAG" | awk '{print $1}')" = "$GITHUB_SHA"
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease |
+            jq -e '.isDraft == false and .isPrerelease' >/dev/null
+          published="$(mktemp -d "${RUNNER_TEMP}/published-package.XXXXXXXX")"
+          trap 'rm -rf -- "$published"' EXIT
+          gh release download "$RELEASE_TAG" --dir "$published" --pattern "$ASSET" --pattern "$ASSET.sha256"
+          cmp "${RUNNER_TEMP}/${ASSET}" "$published/$ASSET"
+          cmp "${RUNNER_TEMP}/${ASSET}.sha256" "$published/$ASSET.sha256"
+          (cd "$published" && shasum -a 256 -c "$ASSET.sha256")
 
       - name: Check Homebrew tap token
         if: steps.lane.outputs.promote_to_tap == 'true'
