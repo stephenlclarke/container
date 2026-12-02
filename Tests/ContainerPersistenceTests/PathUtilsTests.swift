@@ -91,14 +91,11 @@ struct PathUtilsTests {
         #expect(try Self.isExcludedFromBackup(snapshots))
         #expect(try !Self.isExcludedFromBackup(volumes))
 
-        var included = URLResourceValues()
-        included.isExcludedFromBackup = false
-        var mutableSnapshots = snapshots
-        try mutableSnapshots.setResourceValues(included)
-        let excludedBeforeRecreation = try Self.isExcludedFromBackup(snapshots)
-        try #require(!excludedBeforeRecreation)
+        // Reopening either directory must preserve its existing backup policy.
+        try PathUtils.createDirectoryExcludingFromBackup(volumes)
         try PathUtils.createDirectoryExcludingFromBackup(snapshots)
-        #expect(try !Self.isExcludedFromBackup(snapshots))
+        #expect(try !Self.isExcludedFromBackup(volumes))
+        #expect(try Self.isExcludedFromBackup(snapshots))
     }
 
     private static func isExcludedFromBackup(_ url: URL) throws -> Bool {

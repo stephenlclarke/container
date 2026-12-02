@@ -999,47 +999,43 @@ struct ProtectedLoggingEffectStoreTests {
         try await Self.withTemporaryParent { parent in
             let root = parent.appendingPathComponent("store", isDirectory: true)
             _ = try Self.makeStore(root: root, seed: 229)
-            let sentinel = parent.appendingPathComponent("lock-held")
-            let release = parent.appendingPathComponent("lock-release")
+            let ready = Pipe()
+            let release = Pipe()
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
             process.arguments = [
                 "-c",
-                "import fcntl,os,sys,time\nf=open(sys.argv[1],'r+b',buffering=0)\nfcntl.lockf(f,fcntl.LOCK_EX)\nopen(sys.argv[2],'wb').close()\nwhile not os.path.exists(sys.argv[3]): time.sleep(.01)",
+                """
+                import fcntl, sys, time
+                with open(sys.argv[1], 'r+b', buffering=0) as lock:
+                    fcntl.lockf(lock, fcntl.LOCK_EX)
+                    sys.stdout.buffer.write(b'L')
+                    sys.stdout.buffer.flush()
+                    sys.stdin.buffer.read(1)
+                    time.sleep(0.1)
+                """,
                 root.appendingPathComponent(ProtectedLoggingEffectStore.lockFileName).path,
-                sentinel.path,
-                release.path,
             ]
-            process.standardOutput = Pipe()
-            process.standardError = Pipe()
+            process.standardInput = release
+            process.standardOutput = ready
             try process.run()
             defer {
                 if process.isRunning {
                     process.terminate()
                 }
+                process.waitUntilExit()
             }
-            let releaser = Process()
-            releaser.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-            releaser.arguments = [
-                "-c",
-                "import os,sys,time\nwhile not os.path.exists(sys.argv[1]): time.sleep(.01)\ntime.sleep(.1)\nopen(sys.argv[2],'wb').close()",
-                sentinel.path,
-                release.path,
-            ]
-            try releaser.run()
-            defer {
-                if releaser.isRunning {
-                    releaser.terminate()
-                }
-            }
-
-            try Self.waitForFileSynchronously(sentinel)
+            let reader = ready.fileHandleForReading
+            var descriptor = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            let signalled = Darwin.poll(&descriptor, 1, 30_000)
+            try #require(signalled == 1, "Lock helper did not signal readiness")
+            let marker = try reader.read(upToCount: 1)
+            try #require(marker == Data("L".utf8), "Lock helper exited before acquiring the lock")
             let duration = try ContinuousClock().measure {
+                try release.fileHandleForWriting.close()
                 _ = try Self.makeStore(root: root, seed: 233)
             }
             #expect(duration >= .milliseconds(50))
-            releaser.waitUntilExit()
-            #expect(releaser.terminationStatus == 0)
             process.waitUntilExit()
             #expect(process.terminationStatus == 0)
         }
@@ -1230,20 +1226,6 @@ struct ProtectedLoggingEffectStoreTests {
                 throw ProtectedLoggingEffectStoreError.ioFailure(.lock, ETIMEDOUT)
             }
             try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
-    private static func waitForFileSynchronously(_ url: URL) throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !FileManager.default.fileExists(atPath: url.path) {
-            guard clock.now < deadline else {
-                throw ProtectedLoggingEffectStoreError.ioFailure(
-                    .lock,
-                    ETIMEDOUT
-                )
-            }
-            Thread.sleep(forTimeInterval: 0.01)
         }
     }
 
