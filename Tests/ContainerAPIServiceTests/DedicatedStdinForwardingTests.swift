@@ -23,6 +23,11 @@ import XPC
 @testable import ContainerAPIService
 @testable import ContainerRuntimeClient
 
+private var onHostedRunner: Bool {
+    let environment = ProcessInfo.processInfo.environment
+    return environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+}
+
 struct DedicatedStdinForwardingTests {
     private struct Request: Equatable, Sendable {
         let route: String?
@@ -31,23 +36,19 @@ struct DedicatedStdinForwardingTests {
         let closeOnEOF: Bool
     }
 
-    @Test(
-        .enabled(
-            if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
-                && ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted"
-        ),
-        .timeLimit(.minutes(1))
-    )
+    @Test(.enabled(if: onHostedRunner), .timeLimit(.minutes(1)))
     func bootstrapAndAttachPreserveDescriptorOwnership() async throws {
         let received = Mutex([Request]())
         let listener = xpc_connection_create(nil, nil)
         xpc_connection_set_event_handler(listener) { peer in
-            guard xpc_get_type(peer) == XPC_TYPE_CONNECTION else { return }
+            guard xpc_get_type(peer) == XPC_TYPE_CONNECTION else {
+                return
+            }
             nonisolated(unsafe) let connection = peer
             xpc_connection_set_event_handler(connection) { object in
-                guard xpc_get_type(object) == XPC_TYPE_DICTIONARY,
-                    let reply = xpc_dictionary_create_reply(object)
-                else { return }
+                guard xpc_get_type(object) == XPC_TYPE_DICTIONARY, let reply = xpc_dictionary_create_reply(object) else {
+                    return
+                }
                 let message = XPCMessage(object: object)
                 let request = Request(
                     route: message.string(key: XPCMessage.routeKey),
@@ -80,12 +81,13 @@ struct DedicatedStdinForwardingTests {
         let bootstrap = RuntimeRoutes.bootstrap.rawValue
         let attach = RuntimeRoutes.attach.rawValue
         let observed = received.withLock { $0 }
-        #expect(observed == [
+        let expected = [
             Request(route: bootstrap, stdin: true, closeNow: false, closeOnEOF: false),
             Request(route: bootstrap, stdin: true, closeNow: false, closeOnEOF: true),
             Request(route: attach, stdin: true, closeNow: false, closeOnEOF: true),
             Request(route: attach, stdin: false, closeNow: true, closeOnEOF: false),
             Request(route: attach, stdin: true, closeNow: false, closeOnEOF: false),
-        ])
+        ]
+        #expect(observed == expected)
     }
 }

@@ -172,7 +172,7 @@ jobs:
 
           if ! git diff --quiet -- . ; then
             echo "❌ The following files require formatting or license header updates:"
-            git diff --name-only -- .
+            git diff --no-color --no-ext-diff -- .
             false
           fi
 
