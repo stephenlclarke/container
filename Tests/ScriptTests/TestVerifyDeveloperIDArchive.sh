@@ -31,6 +31,8 @@ cat > "${FAKE_FILE}" <<'EOF'
 #!/bin/bash
 if [[ "$2" == *.txt ]]; then
     printf 'ASCII text\n'
+elif [[ "$2" == */cluster-shim ]]; then
+    printf 'ELF 64-bit LSB executable, ARM aarch64\n'
 else
     printf 'Mach-O 64-bit executable arm64\n'
 fi
@@ -64,7 +66,7 @@ EOF
 run_verifier() {
     CODESIGN="${TEST_ROOT}/codesign" \
     FILE_COMMAND="${FAKE_FILE}" \
-        scripts/verify-developer-id-archive.sh "${TEST_ROOT}/package.tar.gz"
+        scripts/verify-developer-id-archive.sh "${TEST_ROOT}/package.tar.gz" "$@"
 }
 
 DEVELOPER_ID_AUTHORITIES=$'Authority=Developer ID Application: Stephen Clarke (ABCDEFGHIJ)\nAuthority=Developer ID Certification Authority\nAuthority=Apple Root CA'
@@ -75,6 +77,27 @@ write_codesign \
     false
 output="$(run_verifier)"
 grep -q 'Verified 2 Developer ID signed Mach-O binaries' <<<"${output}"
+
+expected="${TEST_ROOT}/cluster-shim"
+printf 'Linux shim fixture\n' > "${expected}"
+shim_dir="${PAYLOAD}/libexec/container/plugins/cluster/resources"
+mkdir -p "${shim_dir}"
+assert_shim_rejected() {
+    if run_verifier "${expected}" >"${TEST_ROOT}/shim.out" 2>"${TEST_ROOT}/shim.err"; then
+        printf 'invalid cluster-shim unexpectedly passed verification\n' >&2
+        exit 1
+    fi
+    grep -q 'cluster-shim is missing, not executable, or differs' "${TEST_ROOT}/shim.err"
+}
+assert_shim_rejected
+install -m 0644 "${expected}" "${shim_dir}/cluster-shim"
+tar -czf "${TEST_ROOT}/package.tar.gz" -C "${PAYLOAD}" .
+assert_shim_rejected
+chmod 0755 "${shim_dir}/cluster-shim"
+tar -czf "${TEST_ROOT}/package.tar.gz" -C "${PAYLOAD}" .
+run_verifier "${expected}" >/dev/null
+printf 'different Linux build\n' > "${expected}"
+assert_shim_rejected
 
 write_codesign \
     'Signature=adhoc' \

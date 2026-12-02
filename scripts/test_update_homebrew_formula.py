@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -15,6 +18,57 @@ PREBUILT_WORKFLOW = ROOT / ".github" / "workflows" / "prebuilt-binaries.yml"
 
 
 class UpdateHomebrewFormulaTests(unittest.TestCase):
+    def test_prebuilt_publication_preserves_bytes_across_retries(self) -> None:
+        workflow = PREBUILT_WORKFLOW.read_text(encoding="utf-8")
+        section = workflow.split("- name: Publish branch release assets", 1)[1].split("\n      - name:", 1)[0]
+        publish = textwrap.dedent(section.split("        run: |\n", 1)[1])
+        # Exercise the job body with a file-backed release and no GitHub access.
+        commands = r"""
+git() { test "$1" = ls-remote && printf '%s\trefs/tags/%s\n' "$GITHUB_SHA" "$RELEASE_TAG"; }
+gh() {
+    case "$1 $2" in
+        'api repos/stephenlclarke/container/releases/generate-notes') echo notes ;;
+        'release view')
+            test -d published || return 1
+            echo '{"isDraft": false, "isPrerelease": true}' ;;
+        'release create')
+            mkdir published || return 1
+            cp "${@: -2:1}" "${@: -1}" published/ ;;
+        'release download')
+            test "$4" = --dir || return 1
+            cp published/* "$5/" ;;
+        *) return 2 ;;
+    esac
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            asset = stage / "runtime.tar.gz"
+            payload = b"signed package"
+            asset.write_bytes(payload)
+            sidecar = stage / (asset.name + ".sha256")
+            sidecar.write_text(f"{hashlib.sha256(payload).hexdigest()}  {asset.name}\n")
+            env = {
+                "PATH": os.environ["PATH"], "TMPDIR": directory, "RUNNER_TEMP": directory,
+                "GITHUB_SHA": "a" * 40, "GITHUB_REF_NAME": "main",
+                "GITHUB_REPOSITORY": "stephenlclarke/container", "RELEASE_TAG": "fixture",
+                "RELEASE_NAME": "fixture", "CONFIGURATION": "release", "ASSET": asset.name,
+            }
+
+            def attempt() -> int:
+                return subprocess.run(
+                    ["bash", "-c", commands + publish], cwd=stage, env=env, capture_output=True,
+                ).returncode
+
+            self.assertEqual(attempt(), 0)
+            self.assertEqual(attempt(), 0)
+            asset.write_bytes(b"new signing timestamp")
+            self.assertNotEqual(attempt(), 0)
+            self.assertEqual((stage / "published" / asset.name).read_bytes(), payload)
+            asset.write_bytes(payload)
+            (stage / "published" / sidecar.name).unlink()
+            self.assertNotEqual(attempt(), 0)
+
     def test_main_prebuilt_does_not_replace_the_matched_stable_formula(self) -> None:
         workflow = PREBUILT_WORKFLOW.read_text(encoding="utf-8")
         main_lane = workflow.split("            main)", 1)[1].split(
