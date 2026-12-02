@@ -14,8 +14,14 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
+import ContainerAPIClient
+import ContainerPersistence
+import ContainerPlugin
+import ContainerTestSupport
 import ContainerXPC
+import ContainerizationError
 import Foundation
+import Logging
 import Synchronization
 import Testing
 import XPC
@@ -34,6 +40,38 @@ struct DedicatedStdinForwardingTests {
         let stdin: Bool
         let closeNow: Bool
         let closeOnEOF: Bool
+    }
+
+    @Test(.enabled(if: onHostedRunner), arguments: [false, true])
+    func rejectedBootstrapPreservesCallerInput(closeOnEOF: Bool) async throws {
+        try await TemporaryStorage.withTempDir { appRoot in
+            let root = URL(fileURLWithPath: appRoot.string)
+            let log = Logger(label: "test.bootstrap.stdin")
+            let loader = try PluginLoader(
+                appRoot: root, installRoot: root, logRoot: nil, pluginDirectories: [], pluginFactories: []
+            )
+            let service = try await ContainersService(
+                appRoot: root, pluginLoader: loader, containerSystemConfig: ContainerSystemConfig(), log: log
+            )
+            let harness = ContainersHarness(service: service, log: log)
+            let url = root.appendingPathComponent("stdin")
+            let bytes = Data([0, 10, 255])
+            try bytes.write(to: url)
+            let input = try FileHandle(forReadingFrom: url)
+            defer { try? input.close() }
+            let message = XPCMessage(route: XPCRoute.containerBootstrap)
+            message.set(key: .id, value: "missing")
+            message.set(key: .stdin, value: input)
+            if closeOnEOF {
+                message.set(key: .closeStdinOnEOF, value: true)
+            }
+
+            let error = await #expect(throws: ContainerizationError.self) {
+                _ = try await harness.bootstrap(message)
+            }
+            #expect(error?.code == .notFound)
+            #expect(try input.readToEnd() == bytes)
+        }
     }
 
     @Test(.enabled(if: onHostedRunner), .timeLimit(.minutes(1)))
