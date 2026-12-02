@@ -1,5 +1,5 @@
 {
-  "originHash" : "6b970f022ef76616ca1fe1cdf37b7b9f99b677c387034781d5087827a409d3b9",
+  "originHash" : "9c36bfbf2633205232700554d98bb88cf5bc58fe9b5ce705eadd20dd26211ec2",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -33,7 +33,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/stephenlclarke/container-engine-api.git",
       "state" : {
-        "revision" : "021d08de6bceffe67ad064463d723847262996c1"
+        "revision" : "8acc11ae2e81fa5adf60bfa1312c905e2fae8e08"
       }
     },
     {

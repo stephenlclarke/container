@@ -67,7 +67,7 @@ let builderShimDigest = ProcessInfo.processInfo.environment["BUILDER_SHIM_DIGEST
 let scVersion = "0.54.0"
 let containerEngineAPIVersion = Version(0, 3, 5)
 let containerizationRevision = "2e5bb79f4298138913af0ae8812b1b341cecc95d"
-let containerEngineAPIRevision = "021d08de6bceffe67ad064463d723847262996c1"
+let containerEngineAPIRevision = "8acc11ae2e81fa5adf60bfa1312c905e2fae8e08"
 let scSource =
     ProcessInfo.processInfo.environment["CONTAINERIZATION_SOURCE"]
     ?? resolvedPackageLocation(identity: "containerization").map(githubRepositoryPath(from:))
