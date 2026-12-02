@@ -15,8 +15,8 @@
 
 set -euo pipefail
 
-if [[ "$#" -ne 1 ]]; then
-    printf 'usage: %s ARCHIVE\n' "$(basename "$0")" >&2
+if [[ "$#" -lt 1 || "$#" -gt 2 ]]; then
+    printf 'usage: %s ARCHIVE [EXPECTED_CLUSTER_SHIM]\n' "$(basename "$0")" >&2
     exit 2
 fi
 
@@ -76,6 +76,15 @@ with tarfile.open(archive_path, "r:gz") as package:
                 )
     package.extractall(output_path)
 PY
+
+if [[ "$#" == 2 ]]; then
+    packaged_shim="${temporary_root}/libexec/container/plugins/cluster/resources/cluster-shim"
+    if [[ ! -s "$2" || ! -f "${packaged_shim}" || -L "${packaged_shim}" || ! -x "${packaged_shim}" ]] ||
+        ! cmp -s "$2" "${packaged_shim}"; then
+        printf 'cluster-shim is missing, not executable, or differs from the Linux build\n' >&2
+        exit 1
+    fi
+fi
 
 binary_count=0
 expected_team_identifier=""

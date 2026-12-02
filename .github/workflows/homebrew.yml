@@ -41,6 +41,9 @@ jobs:
       - name: Test formula updater
         run: python3 -m unittest discover scripts -p 'test_update_homebrew_formula.py'
 
+      - name: Test package identity and cluster-shim admission
+        run: Tests/ScriptTests/TestVerifyDeveloperIDArchive.sh
+
       - name: Validate Ruby syntax
         run: ruby -c Formula/container.rb
 
