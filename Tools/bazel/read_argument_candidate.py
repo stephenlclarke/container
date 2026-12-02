@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 import argument_parser as layer
+from argument_candidate_events import invocation, require_matrix
 
 
 def verify(candidate: Path, producer: Path, consumer: Path) -> str:
@@ -32,12 +33,11 @@ def verify(candidate: Path, producer: Path, consumer: Path) -> str:
     snapshots = {p.name: layer.file_digest(p) for p in directory.iterdir()}
     expected = {path.name.removesuffix(".events.json") + suffix for path in paths
                 for suffix in (".events.json", ".source.txt", ".diff", ".inputs.sha256")}
-    if (len(paths) != 3 or set(snapshots) != expected or snapshots != receipt["snapshots"]
+    if (set(snapshots) != expected or snapshots != receipt["snapshots"]
             or {p.name: snapshots[p.name] for p in paths} != receipt["events"]):
         raise ValueError("transferred evidence set or checksum differs")
 
-    suites = []
-    commands = []
+    invocations = []
     for path in paths:
         stem = path.name.removesuffix(".events.json")
         source_lines = (directory / (stem + ".source.txt")).read_text().splitlines()
@@ -58,22 +58,10 @@ def verify(candidate: Path, producer: Path, consumer: Path) -> str:
             raise ValueError("missing build inputs")
         with path.open() as stream:
             events = [json.loads(line) for line in stream]
-        finished = [e["finished"] for e in events if "finished" in e]
-        command = [e["started"]["command"] for e in events if "started" in e]
-        if (len(finished) != 1 or finished[0].get("exitCode", {}).get("name") != "SUCCESS"
-                or command not in (["test"], ["build"])):
-            raise ValueError("invocation lacks a successful completion")
-        commands.extend(command)
-        summaries = [e for e in events if "testSummary" in e]
-        if len(summaries) != int(command == ["test"]):
-            raise ValueError("unexpected number of test results")
-        for event in summaries:
-            if event["testSummary"]["overallStatus"] != "PASSED":
-                raise ValueError("transferred test result did not pass")
-            suites.append(event["id"]["testSummary"]["label"].rsplit(":", 1)[-1])
-    if (sorted(commands) != ["build", "test", "test"] or sorted(suites) != receipt["tests"]
-            or sorted(suites) != ["ArgumentParserToolInfoTests.rspm", "ArgumentParserUnitTests.rspm"]):
-        raise ValueError("transferred suite or build inventory differs")
+        invocations.append(invocation(events))
+    require_matrix(invocations)
+    if sorted(invocations) != receipt["invocations"]:
+        raise ValueError("transferred invocation inventory differs from producer receipt")
     return sha
 
 

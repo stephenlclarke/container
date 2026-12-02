@@ -57,6 +57,7 @@ jobs:
           curl -fsSL --retry 3 https://releases.bazel.build/8.8.0/release/bazel-8.8.0-darwin-arm64 -o "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           chmod 700 "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           python3 -m unittest discover -s Tools/bazel -p test_bazel_environment.py
+          python3 -m unittest discover -s Tools/bazel -p test_argument_candidate_events.py
           (cd ../consumer/Tools/bazel && python3 -m unittest artifacts.test_argument_parser)
       - name: Locate the runner-owned Bazel output before building
         run: |
@@ -70,6 +71,12 @@ jobs:
           set -euo pipefail
           for suite in ArgumentParserToolInfoTests ArgumentParserUnitTests; do
             Tools/bazel/run.sh test --config=release --features=swift.enable_testing "@swiftpkg_swift_argument_parser//:${suite}.rspm"
+          done
+      - name: Collect the debug test evidence required by the consumer
+        run: |
+          set -euo pipefail
+          for suite in ArgumentParserToolInfoTests ArgumentParserUnitTests; do
+            Tools/bazel/run.sh test --compilation_mode=dbg --features=swift.enable_testing "@swiftpkg_swift_argument_parser//:${suite}.rspm"
           done
       - name: Build the pinned release modules without test access
         run: |
@@ -91,6 +98,8 @@ jobs:
           consumer = root.parent / "consumer"
           sys.path.insert(0, str(consumer / "Tools/bazel/artifacts"))
           import argument_parser as layer
+          sys.path.insert(0, str(root / "Tools/bazel"))
+          from argument_candidate_events import invocation, require_matrix
 
           source = layer.pinned_revision(root)
           if source != layer.pinned_revision(consumer):
@@ -114,12 +123,10 @@ jobs:
                                                            external / "BUILD.bazel", files)
           evidence = Path(os.environ["RUNNER_TEMP"]) / "cf/evidence"
           events = sorted(evidence.glob("*.events.json"))
-          if len(events) != 3:
-              raise ValueError("expected one build and two test event streams")
           retained = out / "evidence"
           retained.mkdir()
           snapshots = {}
-          suites = []
+          invocations = []
           for path in events:
               stem = path.name.removesuffix(".events.json")
               siblings = [evidence / (stem + suffix) for suffix in
@@ -129,16 +136,11 @@ jobs:
               for item in siblings:
                   shutil.copyfile(item, retained / item.name)
                   snapshots[item.name] = layer.file_digest(item)
-              for line in path.open():
-                  event = json.loads(line)
-                  if "testSummary" in event:
-                      if event["testSummary"]["overallStatus"] != "PASSED":
-                          raise ValueError("source test did not pass")
-                      suites.append(event["id"]["testSummary"]["label"].split("//:")[-1])
-          if sorted(suites) != ["ArgumentParserToolInfoTests.rspm", "ArgumentParserUnitTests.rspm"]:
-              raise ValueError("missing or unexpected ArgumentParser test summary")
+              with path.open() as stream:
+                  invocations.append(invocation([json.loads(line) for line in stream]))
+          require_matrix(invocations)
           receipt = {"producer": os.environ["GITHUB_SHA"], "source": source,
-                     "tests": sorted(suites),
+                     "invocations": sorted(invocations),
                      "consumer": subprocess.check_output(["git", "-C", consumer, "rev-parse", "HEAD"], text=True).strip(),
                      "swiftcSHA256": verified["manifest"]["toolchain"]["swiftcSHA256"],
                      "archive": archive.name, "archiveSHA256": verified["archiveSHA256"],
