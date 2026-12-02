@@ -15,6 +15,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CONSUMER_REVISION: 132803eef828140905af46547fb34456d416b686
+
 concurrency:
   group: hosted-argument-parser-${{ github.ref }}
   cancel-in-progress: true
@@ -40,7 +43,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: stephenlclarke/devcontainer
-          ref: 132803eef828140905af46547fb34456d416b686
+          ref: ${{ env.CONSUMER_REVISION }}
           path: consumer
           persist-credentials: false
       - name: Verify hosted tools
@@ -80,6 +83,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          import shutil
           import subprocess
           import sys
 
@@ -112,8 +116,19 @@ jobs:
           events = sorted(evidence.glob("*.events.json"))
           if len(events) != 3:
               raise ValueError("expected one build and two test event streams")
+          retained = out / "evidence"
+          retained.mkdir()
+          snapshots = {}
           suites = []
           for path in events:
+              stem = path.name.removesuffix(".events.json")
+              siblings = [evidence / (stem + suffix) for suffix in
+                          (".events.json", ".source.txt", ".diff", ".inputs.sha256")]
+              if siblings[2].stat().st_size != 0:
+                  raise ValueError("refusing to retain an uncommitted producer diff")
+              for item in siblings:
+                  shutil.copyfile(item, retained / item.name)
+                  snapshots[item.name] = layer.file_digest(item)
               for line in path.open():
                   event = json.loads(line)
                   if "testSummary" in event:
@@ -128,6 +143,7 @@ jobs:
                      "swiftcSHA256": verified["manifest"]["toolchain"]["swiftcSHA256"],
                      "archive": archive.name, "archiveSHA256": verified["archiveSHA256"],
                      "events": {path.name: layer.file_digest(path) for path in events},
+                     "snapshots": snapshots,
                      "files": verified["manifest"]["files"]}
           (out / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
           PY
@@ -168,3 +184,29 @@ jobs:
           path: ${{ runner.temp }}/candidate
           if-no-files-found: error
           retention-days: 30
+
+  readback:
+    name: Verify transferred ArgumentParser candidate
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: producer
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: stephenlclarke/devcontainer
+          ref: ${{ env.CONSUMER_REVISION }}
+          path: consumer
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: argument-parser-candidate-${{ github.sha }}
+          path: candidate
+      - name: Check downloaded archive, source snapshots and completed tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: ${{ github.workspace }}/consumer/Tools/bazel/artifacts
+        run: python3 producer/Tools/bazel/read_argument_candidate.py
