@@ -16,11 +16,11 @@ import tempfile
 import urllib.request
 
 
-GO_VERSION = "go1.25.6"
+GO_VERSION = "go1.27.4"
 GO_ARCHIVE_NAME = f"{GO_VERSION}.darwin-arm64.tar.gz"
 GO_ARCHIVE_URL = f"https://go.dev/dl/{GO_ARCHIVE_NAME}"
 GO_ARCHIVE_SHA256 = (
-    "984521ae978a5377c7d782fd2dd953291840d7d3d0bd95781a1f32f16d94a006"
+    "91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4"
 )
 HELPER_VERSION = "2"
 PROTOCOL_VERSION = 2
