@@ -199,6 +199,9 @@ To retain your user data so that it is available should you reinstall later, run
 
 ## Contributing
 
+Run service-changing integration tests, kernel replacement and live handoff Keychain tests
+on GitHub-hosted Actions. Local test runs do not qualify these checks.
+
 Contributions to `container` are welcome and encouraged. Please see our
 [main contributing guide](https://github.com/apple/containerization/blob/main/CONTRIBUTING.md)
 for more information.
