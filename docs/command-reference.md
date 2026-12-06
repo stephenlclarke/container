@@ -83,7 +83,7 @@ container run [<options>] <image> [<arguments> ...]
 *   `-p, --publish <spec>`: Publish a port from container to host (format: [host-ip:]host-port:container-port[/protocol])
 *   `--expose <port>`: Record a container port as metadata without publishing it to the host (format: port[-port][/protocol])
 *   `--platform <platform>`: Platform for the image if it's multi-platform. This takes precedence over --os and --arch
-*   `--publish-socket <spec>`: Publish a socket from container to host (format: host_path:container_path)
+*   `--publish-socket <spec>`: Publish a socket from container to an unused host path (format: host_path:container_path). Existing files, directories, sockets and symbolic links are preserved and rejected.
 *   `--read-only`: Mount the container's root filesystem as read-only
 *   `--read-only-path <path>`: **Experimental.** Mark a path inside the container read-only, in addition to the runtime defaults (or `NONE` to clear prior values and the defaults)
 *   `--rm, --remove`: Remove the container after it stops
@@ -363,7 +363,7 @@ container create [<options>] <image> [<arguments> ...]
 *   `-p, --publish <spec>`: Publish a port from container to host (format: [host-ip:]host-port:container-port[/protocol])
 *   `--expose <port>`: Record a container port as metadata without publishing it to the host (format: port[-port][/protocol])
 *   `--platform <platform>`: Platform for the image if it's multi-platform. This takes precedence over --os and --arch
-*   `--publish-socket <spec>`: Publish a socket from container to host (format: host_path:container_path)
+*   `--publish-socket <spec>`: Publish a socket from container to an unused host path (format: host_path:container_path). Existing files, directories, sockets and symbolic links are preserved and rejected.
 *   `--read-only`: Mount the container's root filesystem as read-only
 *   `--read-only-path <path>`: **Experimental.** Mark a path inside the container read-only, in addition to the runtime defaults (or `NONE` to clear prior values and the defaults)
 *   `--rm, --remove`: Remove the container after it stops
