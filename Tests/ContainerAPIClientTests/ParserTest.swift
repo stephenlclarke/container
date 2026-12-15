@@ -392,6 +392,40 @@ struct ParserTest {
         #expect(result.containerPath.string == "/var/run/app.sock")
     }
 
+    @Test(arguments: ["file", "directory", "symlink", "broken-symlink"])
+    func testPublishSocketPreservesExistingHostPaths(kind: String) throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent("test-publish-preserve-\(UUID().uuidString)")
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let host = root.appendingPathComponent("app.sock")
+        let payload = root.appendingPathComponent("document")
+        let contents = Data("user data".utf8)
+        try contents.write(to: payload)
+        if kind == "file" {
+            try contents.write(to: host)
+        } else if kind == "directory" {
+            try manager.createDirectory(at: host, withIntermediateDirectories: false)
+            try contents.write(to: host.appendingPathComponent("child"))
+        } else {
+            let target = kind == "symlink" ? payload : root.appendingPathComponent("missing")
+            try manager.createSymbolicLink(at: host, withDestinationURL: target)
+        }
+
+        #expect(throws: ContainerizationError.self) {
+            _ = try Parser.publishSocket("\(host.path):/var/run/app.sock")
+        }
+        #expect(try Data(contentsOf: payload) == contents)
+        if kind == "file" {
+            #expect(try Data(contentsOf: host) == contents)
+        } else if kind == "directory" {
+            #expect(try Data(contentsOf: host.appendingPathComponent("child")) == contents)
+        } else {
+            let target = kind == "symlink" ? payload : root.appendingPathComponent("missing")
+            #expect(try manager.destinationOfSymbolicLink(atPath: host.path) == target.path)
+        }
+    }
+
     @Test
     func testPublishSocketEmptyHostPath() throws {
         #expect {
