@@ -670,6 +670,10 @@ endef
 # the target non-parallel while allowing command-line PRESERVE_KERNELS=false
 # when a full app-root wipe is needed.
 .NOTPARALLEL: integration integration-only
+ifneq ($(GITHUB_ACTIONS):$(RUNNER_ENVIRONMENT):$(wildcard $(HOME)/.config/container-stack/pause-host-tests),true:github-hosted:)
+integration integration-only coverage-integration:
+	@printf '%s\n' 'SKIP: service-changing integration tests require GitHub-hosted Actions' >&2; exit 77
+else
 integration integration-only coverage-integration: PRESERVE_KERNELS = true
 integration: container
 	@echo "HOSTNAME: $$(hostname)"
@@ -697,6 +701,8 @@ coverage-integration: coverage-all
 	@echo Merging integration coverage profdata...
 	@xcrun llvm-profdata merge -sparse $(COVERAGE_OUTPUT_DIR)/integration/*.profraw -o $(COVERAGE_OUTPUT_DIR)/integration/default.profdata
 	$(call GENERATE_COV_REPORTS,$(COVERAGE_OUTPUT_DIR)/integration/default.profdata,integration,$(INTEGRATION_TEST_OBJECT_FLAGS) $(COV_OBJECT_FLAGS))
+
+endif
 
 empty :=
 space := $(empty) $(empty)
