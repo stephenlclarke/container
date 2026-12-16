@@ -8,7 +8,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    container: swift:6.3.0-noble
+    # Docker Official Image mirrored by ECR Public, pinned to the Docker Hub digest.
+    container: public.ecr.aws/docker/library/swift:6.3.0-noble@sha256:9949aac363e63fe96c44d08e3d00878fecbad7f50cb5450067c702012d6990e4
     timeout-minutes: 30
     steps:
       - name: Checkout repository
