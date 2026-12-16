@@ -8,14 +8,26 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    container: swift:6.3.0-noble
+    # Docker Official Image mirrored by ECR Public, pinned to the Docker Hub digest.
+    container: public.ecr.aws/docker/library/swift:6.3.0-noble@sha256:9949aac363e63fe96c44d08e3d00878fecbad7f50cb5450067c702012d6990e4
     timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install system dependencies
-        run: apt-get update && apt-get install -y make
+        run: |
+          set -eu
+          for attempt in 1 2 3; do
+            if apt-get -o Acquire::http::No-Cache=true update -o APT::Update::Error-Mode=any &&
+               apt-get install -y --no-install-recommends make; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
 
       - name: Install Static Linux SDK
         run: make -C cluster-shim linux-sdk
