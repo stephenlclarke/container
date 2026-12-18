@@ -76,7 +76,8 @@ jobs:
             bin/services/container-gelf-service
           include-hidden-files: true
           compression-level: 0
-          retention-days: 1
+          # Keep package inputs available for queued macOS jobs and later retries.
+          retention-days: 30
 
   buildClusterShim:
     name: Build cluster-shim
