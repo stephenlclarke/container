@@ -251,6 +251,7 @@ let package = Package(
         .testTarget(
             name: "ContainerBuildTests",
             dependencies: [
+                "ContainerResource",
                 .product(name: "ContainerizationOCI", package: "containerization"),
                 .product(name: "GRPCCore", package: "grpc-swift-2"),
                 "ContainerPersistence",
