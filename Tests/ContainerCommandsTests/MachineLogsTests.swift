@@ -45,7 +45,7 @@ struct MachineLogsTests {
             try #require(dup2(output.fileDescriptor, STDOUT_FILENO) == STDOUT_FILENO)
 
             let follower = Task {
-                try await Application.MachineLogs.tail(fh: reader, n: nil, follow: true)
+                try await LogFileOutput.write(fh: reader, n: nil, follow: true)
             }
             defer { follower.cancel() }
 
