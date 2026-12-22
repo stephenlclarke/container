@@ -42,7 +42,6 @@ struct BuildCommandTests {
 
         #expect(
             arguments == [
-                "--debug",
                 "--vsock",
                 "--dns-nameserver",
                 "127.0.0.1",
@@ -67,7 +66,6 @@ struct BuildCommandTests {
 
         #expect(
             arguments == [
-                "--debug",
                 "--vsock",
                 "--dns-nameserver",
                 "127.0.0.1",

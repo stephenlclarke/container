@@ -29,10 +29,26 @@ import TerminalProgress
 extension Builder {
     public static let builderResourceDir = "builder"
 
+    /// The arguments for `container-builder-shim`.
+    ///
+    /// Debug turns on debug logging for the shim and BuildKit, and debug and profiling endpoints
+    /// (pprof on port 10000, BuildKit's debug address on port 10001) that are reachable at the
+    /// builder's address without authentication.
+    /// Whether a builder was started with debug, judging by the shim arguments it was started with.
+    static func debugEnabled(inShimArguments arguments: [String]) -> Bool {
+        arguments.contains("--debug")
+    }
+
+    /// Starts the builder, or reuses a builder that is already running with the same configuration.
+    ///
+    /// - Parameter debug: Run the builder with debug logging and debug endpoints. It is also on when
+    ///   `[build] debug` is set. Like the other settings, a different value recreates a builder that
+    ///   already exists, which stops any build in progress on it.
     public static func start(
         cpus: Int64?,
         memory: String?,
         log: Logger,
+        debug: Bool = false,
         dnsNameservers: [String] = [],
         dnsDomain: String? = nil,
         dnsSearchDomains: [String] = [],
@@ -47,6 +63,7 @@ extension Builder {
         guard ManagedContainer.nameValid(builderContainerId) else {
             throw ContainerizationError(.invalidArgument, message: "container ID \(builderContainerId) is not a valid container ID")
         }
+        let debug = debug || containerSystemConfig.build.debug
         let dns = Utility.dnsConfiguration(
             from: .init(
                 domain: dnsDomain,
@@ -141,11 +158,13 @@ extension Builder {
                 enableSSHForwarding
                 && existingSSHAuthSocketPath != targetSSHSocketLabelValue
             let dnsChanged = Self.dnsConfigurationChanged(existing: existingDNS, desired: dns)
+            let debugChanged =
+                Self.debugEnabled(inShimArguments: existingContainer.configuration.initProcess.arguments) != debug
 
             switch existingContainer.status {
             case .running:
-                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged else {
-                    // If image, mem, cpu, env, SSH, and DNS are compatible, continue using the existing builder.
+                guard imageChanged || cpuChanged || memChanged || envChanged || dnsChanged || sshChanged || debugChanged else {
+                    // If image, mem, cpu, env, DNS, SSH and debug are the same, continue using the existing builder
                     return
                 }
                 // If they changed, stop and delete the existing builder
@@ -154,7 +173,7 @@ extension Builder {
             case .stopped:
                 // If the builder is stopped and matches our requirements, start it
                 // Otherwise, delete it and create a new one
-                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged else {
+                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged || debugChanged else {
                     try await startBuildKit(
                         client: client,
                         id: existingContainer.id,
@@ -170,7 +189,7 @@ extension Builder {
                 // A paused builder is still the existing workload. Resume it
                 // before reuse or replacement so lifecycle operations remain explicit.
                 try await client.unpause(id: existingContainer.id)
-                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged else {
+                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged || debugChanged else {
                     return
                 }
                 try await client.stop(id: existingContainer.id)
@@ -187,11 +206,15 @@ extension Builder {
 
         let useRosetta = containerSystemConfig.build.rosetta
         let shimArguments = Self.shimArguments(
+            debug: debug,
             useRosetta: useRosetta,
             dnsDomain: dns.domain,
             dnsSearchDomains: dns.searchDomains,
             dnsOptions: dns.options
         )
+        if debug {
+            log.warning("builder debug is on: its pprof (port 10000) and BuildKit debug (port 10001) endpoints are reachable at the builder's address without authentication")
+        }
 
         let image = try await ClientImage.fetch(
             reference: builderImage,
@@ -313,17 +336,20 @@ extension Builder {
     }
 
     static func shimArguments(
+        debug: Bool = false,
         useRosetta: Bool,
-        dnsDomain: String?,
-        dnsSearchDomains: [String],
-        dnsOptions: [String]
+        dnsDomain: String? = nil,
+        dnsSearchDomains: [String] = [],
+        dnsOptions: [String] = []
     ) -> [String] {
         var arguments = [
-            "--debug",
             "--vsock",
             "--dns-nameserver",
             DNSProxyProtocol.guestAddress,
         ]
+        if debug {
+            arguments.insert("--debug", at: 0)
+        }
         if !useRosetta {
             arguments.append("--enable-qemu")
         }

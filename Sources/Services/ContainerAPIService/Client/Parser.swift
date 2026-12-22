@@ -1628,6 +1628,9 @@ public struct Parser {
             if label.isEmpty {
                 throw ContainerizationError(.invalidArgument, message: "label cannot be an empty string")
             }
+            // Split on the first '=' only: a label value may itself contain
+            // '=' (e.g. `--label rule=Host(`x`)&&Path(`/`)` or
+            // `--label config=key=value`), matching `docker run --label`.
             let parts = label.split(separator: "=", maxSplits: 1)
             switch parts.count {
             case 1:
@@ -2069,9 +2072,15 @@ public struct Parser {
             if fs.destination.isEmpty {
                 throw ContainerizationError(.invalidArgument, message: "mount destination cannot be empty")
             }
+            guard FilePath(fs.destination).isAbsolute else {
+                throw ContainerizationError(.invalidArgument, message: "\(fs.destination) is not an absolute path")
+            }
         case .volume(let vol):
             if vol.destination.isEmpty {
                 throw ContainerizationError(.invalidArgument, message: "volume destination cannot be empty")
+            }
+            guard FilePath(vol.destination).isAbsolute else {
+                throw ContainerizationError(.invalidArgument, message: "\(vol.destination) is not an absolute path")
             }
         case .image(let image):
             if image.reference.isEmpty {
@@ -2326,6 +2335,11 @@ public struct Parser {
                         throw ContainerizationError(
                             .invalidArgument,
                             message: "host socket \(absoluteHostPath) already exists and may be in use")
+                    }
+                    if let fileType = attrs[.type] as? FileAttributeType, fileType == .typeDirectory {
+                        throw ContainerizationError(
+                            .invalidArgument,
+                            message: "host socket path \(absoluteHostPath) is a directory")
                     }
                     // If it exists but is not a socket, we can remove it and create socket
                     try FileManager.default.removeItem(atPath: absoluteHostPath.string)

@@ -110,12 +110,14 @@ extension BuildOptions {
             let dnsDomain = self.dns.domain
             let dnsSearchDomains = self.dns.searchDomains
             let dnsOptions = self.dns.options
+            let debug = self.logOptions.debug
             progress.set(tasks: 0)
             progress.set(totalTasks: 3)
             try await Builder.start(
                 cpus: cpus,
                 memory: memory,
                 log: log,
+                debug: debug,
                 dnsNameservers: dnsNameservers,
                 dnsDomain: dnsDomain,
                 dnsSearchDomains: dnsSearchDomains,
@@ -130,12 +132,12 @@ extension BuildOptions {
             progress.set(description: "Dialing builder")
 
             let builder: Builder? = try await withThrowingTaskGroup(of: Builder.self) {
-                [builderContainerId, vsockPort, cpus, memory, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, enableSSHForwarding, sshForwarding] group in
+                [builderContainerId, vsockPort, cpus, memory, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, enableSSHForwarding, sshForwarding, debug] group in
                 defer {
                     group.cancelAll()
                 }
 
-                group.addTask { [builderContainerId, vsockPort, cpus, memory, log, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, sshForwarding] in
+                group.addTask { [builderContainerId, vsockPort, cpus, memory, log, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, sshForwarding, debug] in
                     let client = ContainerClient()
                     var retryBackoff = BuilderReadinessBackoff()
                     while true {
@@ -199,6 +201,7 @@ extension BuildOptions {
                                     cpus: cpus,
                                     memory: memory,
                                     log: log,
+                                    debug: debug,
                                     dnsNameservers: dnsNameservers,
                                     dnsDomain: dnsDomain,
                                     dnsSearchDomains: dnsSearchDomains,
