@@ -6,20 +6,20 @@
 #
 #   1. Open a user shell when invoked with the "-s" flag.
 #      Looks up the current user's shell from /etc/passwd and execs into it,
-#      falling back to /bin/sh. If additional arguments follow "-s", runs them
-#      as a command via "<shell> -c <args>" instead of dropping into an
-#      interactive session.
+#      falling back to /bin/sh. If additional arguments follow
+#      "-s", runs them as a command via "<shell> -c <args>" instead of dropping
+#      into an interactive session.
 #
 #   2. Boot the system when invoked with no flags.
 #      Sets the hostname to CONTAINER_MACHINE_ID and execs /sbin/init to hand
 #      off to the real system init.
 #
-# User setup no longer happens here — it's run by the host directly on every
-# boot as a separate exec (see MachineUserSetup.swift), before this script's
-# "-s" or default path is invoked.
+# User setup runs separately on every boot through MachineUserSetup.swift.
+#
 
 set -e
 
+ETC_ROOT=${CONTAINER_ETC_ROOT:-/etc}
 if [ "$1" = "-s" ]; then
     shift
     USER_NAME=${CONTAINER_USER:-}

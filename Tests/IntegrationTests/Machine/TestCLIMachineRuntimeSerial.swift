@@ -578,6 +578,31 @@ struct TestCLIMachineRuntimeSerial {
         }
     }
 
+    @Test func testMachineUsermodSupplementaryGroups() async throws {
+        try await ContainerFixture.with { f in
+            let name = "\(f.testID)-machine"
+            f.addCleanup { f.cleanupMachine(name) }
+            try f.doMachineCreate(name: name, image: machineImage)
+            try f.doMachineBoot(name: name)
+            try await f.waitForMachineStatus(name, status: "running")
+
+            // Initial groups check
+            let initialGroups = try f.doMachineRun(name: name, command: ["id", "-nG"])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            // Create new group inside guest and add user to it via addgroup
+            let user = NSUserName()
+            _ = try f.doMachineRun(name: name, root: true, command: ["addgroup", "testgroup"])
+            _ = try f.doMachineRun(name: name, root: true, command: ["addgroup", user, "testgroup"])
+
+            // Re-run machine run as non-root user and check if testgroup is in supplementary groups
+            let newGroups = try f.doMachineRun(name: name, command: ["id", "-nG"])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            #expect(newGroups.contains("testgroup"), "machine run should reflect updated supplementary groups from /etc/group (got: \(newGroups), initial: \(initialGroups))")
+        }
+    }
+
     @Test func testUserSetupRerunsAcrossRestart() async throws {
         try await ContainerFixture.with { f in
             let name = "\(f.testID)-machine"
@@ -597,9 +622,10 @@ struct TestCLIMachineRuntimeSerial {
             ).trimmingCharacters(in: .whitespacesAndNewlines)
             #expect(passwdCount == "1", "user setup re-running on restart should not duplicate the passwd entry")
 
+            let sudoersFile = username.replacingOccurrences(of: ".", with: "_")
             let sudoers = try f.doMachineRun(
                 name: name, root: true,
-                command: ["cat", "/etc/sudoers.d/\(username)"]
+                command: ["cat", "/etc/sudoers.d/\(sudoersFile)"]
             ).trimmingCharacters(in: .whitespacesAndNewlines)
             #expect(sudoers == "\(username) ALL=(ALL) NOPASSWD:ALL")
         }

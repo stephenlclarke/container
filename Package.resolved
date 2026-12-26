@@ -1,5 +1,5 @@
 {
-  "originHash" : "559068e8d11816d3a8fca4de816b8cd1896a842cbfa469fa9d3c49fdd3c21922",
+  "originHash" : "0e57311abe80aa994cd4f89860f20c2b6f41075cb507c473c6dc5704c035fe79",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -41,7 +41,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/stephenlclarke/containerization.git",
       "state" : {
-        "revision" : "cc3d221dd997632130d3de5f2531d23f855d7ad3"
+        "revision" : "46e2ec3c897293e3b7f345b253fe65ff7aa78693"
       }
     },
     {

@@ -29,7 +29,7 @@ import TerminalProgress
 extension Builder {
     public static let builderResourceDir = "builder"
 
-    public static func start(
+    public static func start(  // NOSONAR: swift:S107 - source-compatible legacy adapter; implementation uses StartOptions.
         cpus: Int64?,
         memory: String?,
         log: Logger,
@@ -44,6 +44,56 @@ extension Builder {
         progressUpdate: @escaping ProgressUpdateHandler,
         containerSystemConfig: ContainerSystemConfig,
     ) async throws {
+        var options = StartOptions(cpus: cpus, memory: memory)
+        options.dnsNameservers = dnsNameservers
+        options.dnsDomain = dnsDomain
+        options.dnsSearchDomains = dnsSearchDomains
+        options.dnsOptions = dnsOptions
+        options.enableSSHForwarding = enableSSHForwarding
+        options.sshAuthSocketPath = sshAuthSocketPath
+        options.sshSocketMounts = sshSocketMounts
+        options.builderContainerId = builderContainerId
+        try await start(options: options, log: log, progressUpdate: progressUpdate, containerSystemConfig: containerSystemConfig)
+    }
+
+    /// Settings shared by initial builder startup and readiness recovery.
+    public struct StartOptions: Sendable {
+        public var cpus: Int64?
+        public var memory: String?
+        public var dnsNameservers: [String] = []
+        public var dnsDomain: String?
+        public var dnsSearchDomains: [String] = []
+        public var dnsOptions: [String] = []
+        public var enableSSHForwarding = false
+        public var sshAuthSocketPath: String?
+        public var sshSocketMounts: [BuildSSHForwarding.SocketMount] = []
+        public var builderContainerId = Builder.builderContainerId
+
+        public init(cpus: Int64? = nil, memory: String? = nil) {
+            self.cpus = cpus
+            self.memory = memory
+        }
+    }
+
+    // These guest paths are the selected builder image/shim protocol, not host configuration.
+    static let shimExecutable = "/usr/local/bin/container-builder-shim"
+    static let runtimeMountDestination = "/run"
+    static let exportsMountDestination = "/var/lib/container-builder-shim/exports"
+
+    public static func start(
+        options: StartOptions, log: Logger, progressUpdate: @escaping ProgressUpdateHandler,
+        containerSystemConfig: ContainerSystemConfig
+    ) async throws {
+        let cpus = options.cpus
+        let memory = options.memory
+        let dnsNameservers = options.dnsNameservers
+        let dnsDomain = options.dnsDomain
+        let dnsSearchDomains = options.dnsSearchDomains
+        let dnsOptions = options.dnsOptions
+        let enableSSHForwarding = options.enableSSHForwarding
+        let sshAuthSocketPath = options.sshAuthSocketPath
+        let sshSocketMounts = options.sshSocketMounts
+        let builderContainerId = options.builderContainerId
         guard ManagedContainer.nameValid(builderContainerId) else {
             throw ContainerizationError(.invalidArgument, message: "container ID \(builderContainerId) is not a valid container ID")
         }
@@ -158,7 +208,6 @@ extension Builder {
                     try await startBuildKit(
                         client: client,
                         id: existingContainer.id,
-                        progressUpdate,
                         nil,
                         sshAuthSocketPath: targetSSHAuthSocketPath,
                         inheritSSHAuthSocketFromEnvironment: sshSocketMounts.isEmpty
@@ -221,7 +270,7 @@ extension Builder {
         environment.append(contentsOf: targetEnvVars)
 
         let processConfig = ProcessConfiguration(
-            executable: "/usr/local/bin/container-builder-shim",
+            executable: shimExecutable,
             arguments: shimArguments,
             environment: environment,
             workingDirectory: "/",
@@ -244,13 +293,13 @@ extension Builder {
             .init(
                 type: .tmpfs,
                 source: "",
-                destination: "/run",
+                destination: runtimeMountDestination,
                 options: []
             ),
             .init(
                 type: .virtiofs,
                 source: exportsMount,
-                destination: "/var/lib/container-builder-shim/exports",
+                destination: exportsMountDestination,
                 options: []
             ),
         ]
@@ -304,15 +353,25 @@ extension Builder {
         try await startBuildKit(
             client: client,
             id: builderContainerId,
-            progressUpdate,
             taskManager,
             sshAuthSocketPath: targetSSHAuthSocketPath,
             inheritSSHAuthSocketFromEnvironment: sshSocketMounts.isEmpty
         )
         log.debug("starting BuildKit and BuildKit-shim")
     }
+    static func dnsConfigurationChanged(
+        existing: ContainerConfiguration.DNSConfiguration?,
+        desired: ContainerConfiguration.DNSConfiguration
+    ) -> Bool {
+        let existing = existing ?? .init()
+        return existing.nameservers != desired.nameservers
+            || existing.domain != desired.domain
+            || existing.searchDomains != desired.searchDomains
+            || existing.options != desired.options
+    }
 
-    static func shimArguments(
+
+    public static func shimArguments(
         useRosetta: Bool,
         dnsDomain: String?,
         dnsSearchDomains: [String],
@@ -341,18 +400,19 @@ extension Builder {
         return arguments
     }
 
-    static func dnsConfigurationChanged(
-        existing: ContainerConfiguration.DNSConfiguration?,
-        desired: ContainerConfiguration.DNSConfiguration
+    public static func dnsOverridesChanged(
+        existingDNS: ContainerConfiguration.DNSConfiguration?,
+        dnsNameservers: [String],
+        dnsDomain: String?,
+        dnsSearchDomains: [String],
+        dnsOptions: [String]
     ) -> Bool {
-        let existing = existing ?? .init()
-        return existing.nameservers != desired.nameservers
-            || existing.domain != desired.domain
-            || existing.searchDomains != desired.searchDomains
-            || existing.options != desired.options
+        (!dnsNameservers.isEmpty && existingDNS?.nameservers != dnsNameservers)
+            || (dnsDomain != nil && existingDNS?.domain != dnsDomain)
+            || (!dnsSearchDomains.isEmpty && existingDNS?.searchDomains != dnsSearchDomains)
+            || (!dnsOptions.isEmpty && existingDNS?.options != dnsOptions)
     }
 }
-
 // MARK: - BuildKit Start Helper
 
 /// Starts the BuildKit process within the container
@@ -360,7 +420,6 @@ extension Builder {
 private func startBuildKit(
     client: ContainerClient,
     id: String,
-    _ progress: @escaping ProgressUpdateHandler,
     _ taskManager: ProgressTaskCoordinator? = nil,
     sshAuthSocketPath: String? = nil,
     inheritSSHAuthSocketFromEnvironment: Bool = true

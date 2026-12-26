@@ -125,4 +125,25 @@ struct TestCLIMachineUserSetupScript {
             #expect(owner == "0:0", "pre-existing /etc content must not be chowned")
         }
     }
+
+    @Test func testSetupFailsOnExistingGidMismatch() async throws {
+        try await ContainerFixture.with { f in
+            let name = "\(f.testID)-c"
+            try await f.doLongRun(name: name, image: image)
+            f.addCleanup { try? f.doStop(name) }
+            try await f.waitForContainerRunning(name)
+
+            let original = UserSetup(username: "devuser", uid: 1500, gid: 1600, home: "/home/devuser")
+            try runSetup(f, name: name, user: original).check()
+
+            let mismatched = UserSetup(username: "devuser", uid: 1500, gid: 1601, home: "/home/devuser")
+            let result = try runSetup(f, name: name, user: mismatched)
+            #expect(result.status != 0)
+            #expect(result.error.contains("existing gid 1600 differs from requested gid 1601"))
+
+            let passwd = try f.doExec(name, cmd: ["grep", "^devuser:", "/etc/passwd"])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(passwd == "devuser:x:1500:1600::/home/devuser:/bin/sh")
+        }
+    }
 }

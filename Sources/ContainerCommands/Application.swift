@@ -328,15 +328,7 @@ public struct Application: AsyncLoggableCommand {
     /// Load the system configuration using `appRoot` / `installRoot` reported by the
     /// daemon. `container system start` MUST have previously been run to start the daemon.
     public static func loadContainerSystemConfig() async throws -> ContainerSystemConfig {
-        let health = try await ClientHealthCheck.ping(timeout: .seconds(10))
-        let appRoot = FilePath(health.appRoot.path(percentEncoded: false))
-        let installRoot = FilePath(health.installRoot.path(percentEncoded: false))
-        return try await ConfigurationLoader.load(
-            configurationFiles: [
-                ConfigurationLoader.configurationFile(in: appRoot, of: .appRoot),
-                ConfigurationLoader.configurationFile(in: installRoot, of: .installRoot),
-            ]
-        )
+        try await ClientHealthCheck.loadContainerSystemConfig()
     }
 
     public func validate() throws {
@@ -428,9 +420,6 @@ extension Application {
 
     static func addBuildProvenance(_ text: String) -> String {
         let provenance = (["BUILD:"] + ReleaseVersion.provenanceLines()).joined(separator: "\n")
-        if text.contains("\nPLUGINS:") {
-            return text.replacingOccurrences(of: "\nPLUGINS:", with: "\n\n\(provenance)\n\nPLUGINS:")
-        }
         return "\(text)\n\n\(provenance)"
     }
 

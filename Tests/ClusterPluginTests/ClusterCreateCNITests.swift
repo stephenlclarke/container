@@ -37,6 +37,12 @@ struct ClusterCreateCNIFlagTests {
         #expect(command.cni == "/tmp/my-cni.yaml")
     }
 
+    @Test(arguments: ["NONE", "none", "None"])
+    func cniAcceptsNone(value: String) throws {
+        let command = try ClusterCreate.parse(["--cni", value])
+        #expect(command.cni == value)
+    }
+
     @Test func validationAcceptsNoManifest() throws {
         #expect(try ClusterCreate.snapshotCNIManifest(at: nil) == nil)
     }

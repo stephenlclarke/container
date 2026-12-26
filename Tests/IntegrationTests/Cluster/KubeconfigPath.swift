@@ -14,22 +14,18 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
-import ContainerResource
-import MachineAPIClient
-import Testing
+import Foundation
+import SystemPackage
 
-@testable import MachineAPIService
-
-struct UserSetupTests {
-    @Test func namedUserPreservesSupplementaryGroups() {
-        let setup = UserSetup(username: "machine-user", uid: 501, gid: 20)
-
-        #expect(setup.user == .raw(userString: "machine-user"))
+// Mirror the CLI's merge destination so an isolated KUBECONFIG never makes
+// integration checks read the user's unrelated default configuration.
+func integrationKubeconfigPath() -> FilePath {
+    let paths = (ProcessInfo.processInfo.environment["KUBECONFIG"] ?? "")
+        .split(separator: ":").map(String.init)
+    if let existing = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+        return FilePath(existing)
     }
-
-    @Test func unnamedUserFallsBackToNumericIdentity() {
-        let setup = UserSetup(username: "", uid: 501, gid: 20)
-
-        #expect(setup.user == .id(uid: 501, gid: 20))
-    }
+    if let last = paths.last { return FilePath(last) }
+    return FilePath(FileManager.default.homeDirectoryForCurrentUser.path)
+        .appending(".kube").appending("config")
 }

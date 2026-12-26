@@ -243,6 +243,8 @@ public struct BuildOptions: ParsableArguments {
             }
         }
 
+        noCacheFilter = try Self.normalizedNoCacheFilters(noCacheFilter)
+
         // Parse --secret args
         for secret in self.secret {
             let parts = secret.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
@@ -270,4 +272,99 @@ public struct BuildOptions: ParsableArguments {
         }
     }
 
+    static func normalizedNoCacheFilters(_ values: [String]) throws -> [String] {
+        var filters: [String] = []
+        for value in values {
+            for component in value.split(separator: ",", omittingEmptySubsequences: false) {
+                let filter = component.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !filter.isEmpty else {
+                    throw ValidationError("no-cache filter stage cannot be empty")
+                }
+                filters.append(filter)
+            }
+        }
+        return filters
+    }
+
+    func buildAttestations() -> [String: String] {
+        var values: [String: String] = [:]
+        if let provenance = attestationValue(provenance) {
+            values["attest-provenance"] = provenance
+        }
+        if let sbom = attestationValue(sbom) {
+            values["attest-sbom"] = sbom
+        }
+        return values
+    }
+
+    func attestationValue(_ value: String?) -> String? {
+        guard let value else {
+            return nil
+        }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "false", "0", "no":
+            return nil
+        case "", "true", "1", "yes":
+            return ""
+        default:
+            return trimmed
+        }
+    }
+
+    func parsedBuildContexts() throws -> ParsedBuildContexts {
+        var sources: [String: String] = [:]
+        var localPaths: [String: String] = [:]
+        for raw in buildContext {
+            let (name, source) = try parseBuildContext(raw)
+            if isLocalBuildContextSource(source) {
+                let path = URL(fileURLWithPath: expandedHomePath(source), relativeTo: .currentDirectory())
+                    .standardizedFileURL
+                    .path
+                sources[name] = "local:\(name)"
+                localPaths[name] = path
+            } else {
+                sources[name] = source
+            }
+        }
+        return ParsedBuildContexts(sources: sources, localPaths: localPaths)
+    }
+
+    private func parseBuildContext(_ raw: String) throws -> (name: String, source: String) {
+        let parts = raw.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2 else {
+            throw ValidationError("build context must use name=source")
+        }
+        let name = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            throw ValidationError("build context name must not be empty")
+        }
+        guard !source.isEmpty else {
+            throw ValidationError("build context source must not be empty")
+        }
+        return (name, source)
+    }
+
+    private func isLocalBuildContextSource(_ source: String) -> Bool {
+        if source.contains("://") || source.hasPrefix("git@") {
+            return false
+        }
+        if source.hasPrefix("/") || source.hasPrefix(".") || source.hasPrefix("~") {
+            return true
+        }
+        return !source.contains(":")
+    }
+
+    private func expandedHomePath(_ path: String) -> String {
+        if path == "~" {
+            return FileManager.default.homeDirectoryForCurrentUser.path
+        }
+        if path.hasPrefix("~/") {
+            return FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(String(path.dropFirst(2)))
+                .path
+        }
+        return path
+    }
 }

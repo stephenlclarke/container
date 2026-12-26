@@ -112,30 +112,29 @@ extension BuildOptions {
             let dnsOptions = self.dns.options
             progress.set(tasks: 0)
             progress.set(totalTasks: 3)
+            var configuredStart = Builder.StartOptions(cpus: cpus, memory: memory)
+            configuredStart.dnsNameservers = dnsNameservers
+            configuredStart.dnsDomain = dnsDomain
+            configuredStart.dnsSearchDomains = dnsSearchDomains
+            configuredStart.dnsOptions = dnsOptions
+            configuredStart.enableSSHForwarding = enableSSHForwarding
+            configuredStart.sshAuthSocketPath = sshForwarding.environmentSocketGuestPath
+            configuredStart.sshSocketMounts = sshForwarding.socketMounts
+            configuredStart.builderContainerId = builderContainerId
+            let startOptions = configuredStart
             try await Builder.start(
-                cpus: cpus,
-                memory: memory,
-                log: log,
-                dnsNameservers: dnsNameservers,
-                dnsDomain: dnsDomain,
-                dnsSearchDomains: dnsSearchDomains,
-                dnsOptions: dnsOptions,
-                enableSSHForwarding: enableSSHForwarding,
-                sshAuthSocketPath: sshForwarding.environmentSocketGuestPath,
-                sshSocketMounts: sshForwarding.socketMounts,
-                builderContainerId: builderContainerId,
-                progressUpdate: progress.handler,
-                containerSystemConfig: containerSystemConfig,
-            )
+                options: startOptions, log: log, progressUpdate: progress.handler,
+                containerSystemConfig: containerSystemConfig)
+
             progress.set(description: "Dialing builder")
 
             let builder: Builder? = try await withThrowingTaskGroup(of: Builder.self) {
-                [builderContainerId, vsockPort, cpus, memory, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, enableSSHForwarding, sshForwarding] group in
+                [builderContainerId, vsockPort, cpus, memory, dnsNameservers, enableSSHForwarding, sshForwarding] group in
                 defer {
                     group.cancelAll()
                 }
 
-                group.addTask { [builderContainerId, vsockPort, cpus, memory, log, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, sshForwarding] in
+                group.addTask { [builderContainerId, vsockPort, cpus, memory, log, dnsNameservers, sshForwarding] in
                     let client = ContainerClient()
                     var retryBackoff = BuilderReadinessBackoff()
                     while true {
@@ -196,20 +195,8 @@ extension BuildOptions {
                                 builderStatusError: builderStatusError
                             ) {
                                 try await Builder.start(
-                                    cpus: cpus,
-                                    memory: memory,
-                                    log: log,
-                                    dnsNameservers: dnsNameservers,
-                                    dnsDomain: dnsDomain,
-                                    dnsSearchDomains: dnsSearchDomains,
-                                    dnsOptions: dnsOptions,
-                                    enableSSHForwarding: enableSSHForwarding,
-                                    sshAuthSocketPath: sshForwarding.environmentSocketGuestPath,
-                                    sshSocketMounts: sshForwarding.socketMounts,
-                                    builderContainerId: builderContainerId,
-                                    progressUpdate: progress.handler,
-                                    containerSystemConfig: containerSystemConfig,
-                                )
+                                    options: startOptions, log: log, progressUpdate: progress.handler,
+                                    containerSystemConfig: containerSystemConfig)
                             }
 
                             try await Task.sleep(for: retryBackoff.nextDelay())
@@ -266,7 +253,7 @@ extension BuildOptions {
 
             // BUG: See https://github.com/apple/container/issues/735.
             // Reject dockerfiles larger than 16kb before attempting to build.
-            // TODO: Remove when #735 was been resolved.
+            // Retain this explicit limit while upstream issue #735 remains open.
             let maxDockerfileSize = 16 * 1024  // 16 KiB
             guard buildFileData.count < maxDockerfileSize else {
                 throw ContainerizationError(
@@ -476,101 +463,5 @@ extension BuildOptions {
             return try Data(contentsOf: contextIgnoreURL)
         }
         return nil
-    }
-
-    static func normalizedNoCacheFilters(_ values: [String]) throws -> [String] {
-        var filters: [String] = []
-        for value in values {
-            for component in value.split(separator: ",", omittingEmptySubsequences: false) {
-                let filter = component.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !filter.isEmpty else {
-                    throw ValidationError("no-cache filter stage cannot be empty")
-                }
-                filters.append(filter)
-            }
-        }
-        return filters
-    }
-
-    func buildAttestations() -> [String: String] {
-        var values: [String: String] = [:]
-        if let provenance = attestationValue(provenance) {
-            values["attest-provenance"] = provenance
-        }
-        if let sbom = attestationValue(sbom) {
-            values["attest-sbom"] = sbom
-        }
-        return values
-    }
-
-    func attestationValue(_ value: String?) -> String? {
-        guard let value else {
-            return nil
-        }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch trimmed.lowercased() {
-        case "false", "0", "no":
-            return nil
-        case "", "true", "1", "yes":
-            return ""
-        default:
-            return trimmed
-        }
-    }
-
-    func parsedBuildContexts() throws -> ParsedBuildContexts {
-        var sources: [String: String] = [:]
-        var localPaths: [String: String] = [:]
-        for raw in buildContext {
-            let (name, source) = try parseBuildContext(raw)
-            if isLocalBuildContextSource(source) {
-                let path = URL(fileURLWithPath: expandedHomePath(source), relativeTo: .currentDirectory())
-                    .standardizedFileURL
-                    .path
-                sources[name] = "local:\(name)"
-                localPaths[name] = path
-            } else {
-                sources[name] = source
-            }
-        }
-        return ParsedBuildContexts(sources: sources, localPaths: localPaths)
-    }
-
-    func parseBuildContext(_ raw: String) throws -> (name: String, source: String) {
-        let parts = raw.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 2 else {
-            throw ValidationError("build context must use name=source")
-        }
-        let name = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
-            throw ValidationError("build context name must not be empty")
-        }
-        guard !source.isEmpty else {
-            throw ValidationError("build context source must not be empty")
-        }
-        return (name, source)
-    }
-
-    func isLocalBuildContextSource(_ source: String) -> Bool {
-        if source.contains("://") || source.hasPrefix("git@") {
-            return false
-        }
-        if source.hasPrefix("/") || source.hasPrefix(".") || source.hasPrefix("~") {
-            return true
-        }
-        return !source.contains(":")
-    }
-
-    func expandedHomePath(_ path: String) -> String {
-        if path == "~" {
-            return FileManager.default.homeDirectoryForCurrentUser.path
-        }
-        if path.hasPrefix("~/") {
-            return FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(String(path.dropFirst(2)))
-                .path
-        }
-        return path
     }
 }

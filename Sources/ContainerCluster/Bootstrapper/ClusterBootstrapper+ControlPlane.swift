@@ -30,6 +30,12 @@ extension ClusterBootstrapper {
         _ standardInput: Data
     ) async throws -> (code: Int32, output: String)
 
+    static func controlPlaneEndpoint(advertiseAddress: String, hasWorkers: Bool) -> String {
+        hasWorkers
+            ? "\(advertiseAddress):\(ClusterHelper.clusterContainerPort)"
+            : ClusterHelper.nodeLocalControlPlaneEndpoint
+    }
+
     func bootstrapControlPlane(
         nodeID: String, apiServerSANs: [String], advertiseAddress: String,
         schedulable: Bool, client: ContainerClient, log: Logger
@@ -37,7 +43,7 @@ extension ClusterBootstrapper {
         let configYAML = Self.initConfigYAML(
             kubernetesVersion: kubernetesVersion, advertiseAddress: advertiseAddress, certSANs: apiServerSANs,
             sharedImageStore: sharedImageStore,
-            controlPlaneEndpoint: workers.isEmpty ? ClusterHelper.nodeLocalControlPlaneEndpoint : "\(advertiseAddress):\(ClusterHelper.clusterContainerPort)")
+            controlPlaneEndpoint: Self.controlPlaneEndpoint(advertiseAddress: advertiseAddress, hasWorkers: !workers.isEmpty))
         var r = try await ClusterHelper.execCapture(
             containerId: nodeID, executable: "/bin/sh",
             arguments: ["-c", "cat > /etc/kubernetes/kubeadm-config.yaml <<'EOF'\n\(configYAML)\nEOF"],

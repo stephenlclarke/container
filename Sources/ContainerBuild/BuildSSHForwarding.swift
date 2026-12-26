@@ -22,14 +22,15 @@ public struct BuildSSHForwarding: Equatable, Sendable {
     public static let builderSocketLabel = "com.apple.container.builder.ssh-auth-sock"
 
     public struct SocketMount: Equatable, Sendable {
+        public let id: String
+        public let hostPath: String
+        public let guestPath: String
+
         public init(id: String, hostPath: String, guestPath: String) {
             self.id = id
             self.hostPath = hostPath
             self.guestPath = guestPath
         }
-        public let id: String
-        public let hostPath: String
-        public let guestPath: String
     }
 
     public let metadataValues: [String]

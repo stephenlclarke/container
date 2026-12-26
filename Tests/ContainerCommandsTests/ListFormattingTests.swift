@@ -14,7 +14,6 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
-import ContainerCommands
 import ContainerResource
 import Foundation
 import Testing

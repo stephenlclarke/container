@@ -14,7 +14,7 @@ Container machine provides a highly integrated Linux environment that works seam
 
 ## Why container machines
 
-Containers are typically modeled after an application. A container machine is modeled after a complete Linux environment. It runs the image's init system, so you can register long-running services or test your application under a process supervisor. It also maps your macOS username and home directory into the Linux environment. Your repositories and dotfiles are available on both platforms, so that you can:
+Containers are typically modeled after an application. A container machine is modeled after a complete Linux environment. It runs the image's init system, so you can register long-running services or test your application under a process supervisor. It gives your mapped user a Linux home at `/home/<username>` and mounts the macOS home separately at its original host path, normally `/Users/<username>`. Your repositories and dotfiles are available on both platforms, so you can:
 
 - **Edit on the Mac, build inside.** Your repo lives in `$HOME` on macOS and is mounted at `/Users/<username>` inside the container machine. Use your macOS editor or IDE; compile and run inside your container machine.
 - **Use macOS-native tooling against Linux artifacts.** Profilers, screenshot tools, browsers, and GUI debuggers on your Mac all see the same files the container machine sees — there is no copy step between "I built it" and "I am inspecting it".
@@ -26,8 +26,8 @@ Containers are typically modeled after an application. A container machine is mo
 ```bash
 container machine create alpine:latest --name dev
 container machine run -n dev whoami       # your host username, not root
-container machine run -n dev pwd          # your host current directory if you're under it; otherwise the Linux user home directory
-container machine run -n dev              # interactive shell; cd into your repos in $HOME
+container machine run -n dev pwd          # mounted host cwd when available, otherwise Linux home
+container machine run -n dev              # interactive shell; host files are under /Users/<you>
 ```
 
 `container machine run` is how you get a shell or run a single command. If the container machine is stopped, `run` boots it first.
@@ -53,7 +53,7 @@ container machine run -n dev uname -a
 container machine run -n dev -- cat /proc/cpuinfo
 ```
 
-When you run `container machine run` anywhere under your macOS home directory, the Linux process runs in the equivalent directory in the container machine's home mount. Otherwise, the process runs in the your Linux user's home directory.
+When you run `container machine run` anywhere under your macOS home directory, the Linux process runs in the equivalent directory in the container machine's home mount. Otherwise, the process runs in your Linux user's home directory.
 
 ### Set a default
 
@@ -123,7 +123,7 @@ Any Linux image that includes `/sbin/init` works as a container machine. Beyond 
 - A POSIX shell at `/bin/sh` (busybox's `ash`/`dash`, or `bash`, both work) — what the setup script itself runs as.
 - `getent`, to check for existing accounts/groups by uid, gid, or name.
 - `date` with `%s` support (seconds since epoch), to timestamp the new account.
-- `chown`, `mkdir`, `cp`, and `tr` — standard coreutils/busybox utilities.
+- `chown`, `mkdir`, `cp`, `cut`, and `tr` — standard coreutils/busybox utilities.
 
 Setup also always writes a passwordless-sudo grant to `/etc/sudoers.d/<user>`, but that's just a file — it does nothing unless `sudo` is installed and configured to read `/etc/sudoers.d/` (the default on virtually every distro). If `sudo` is missing, setup still succeeds; the grant is simply inert.
 

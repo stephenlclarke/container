@@ -122,6 +122,8 @@ container cluster create --name my-cluster --cpus 2 --memory 4g \
   --workers count=1,cpus=2,memory=4g
 ```
 
+Multi-node clusters use the control-plane VM address as the API endpoint that workers contact. If the control-plane container is recreated with a different address, recreate the cluster and its workers. Single-node clusters use loopback.
+
 ### Access clusters with kubectl
 
 Once a cluster is created, `kubectl` works normally:

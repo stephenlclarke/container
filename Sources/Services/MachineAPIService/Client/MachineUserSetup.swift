@@ -32,6 +32,9 @@
 /// Expects CONTAINER_USER, CONTAINER_UID, CONTAINER_GID, and CONTAINER_HOME
 /// to be set in the environment.
 public enum MachineUserSetup {
+    /// The user setup script below requires a POSIX shell in the Linux guest.
+    public static let shellExecutable = "/bin/sh"
+
     public static let script = #"""
         set -e
 
@@ -57,6 +60,11 @@ public enum MachineUserSetup {
         if [ -n "${existing_by_uid}" ] || [ -n "${existing_by_name}" ]; then
             if [ "${existing_by_uid}" != "${existing_by_name}" ]; then
                 echo "container machine: refusing to provision user '${CONTAINER_USER}' (uid ${CONTAINER_UID}): a different account in this image already uses this uid or username" >&2
+                exit 1
+            fi
+            existing_gid=$(printf '%s\n' "${existing_by_name}" | cut -d: -f4)
+            if [ "${existing_gid}" != "${CONTAINER_GID}" ]; then
+                echo "container machine: refusing to provision user '${CONTAINER_USER}': existing gid ${existing_gid} differs from requested gid ${CONTAINER_GID}" >&2
                 exit 1
             fi
             # Otherwise this is our own account from a previous boot: nothing to do.
