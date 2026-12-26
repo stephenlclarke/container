@@ -102,6 +102,15 @@ class StaticInputsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsafe"):
                 sdk.unpack(archive, self.root / "output")
 
+    def test_publisher_seals_the_selected_tested_directory(self):
+        workflow = (sdk.ROOT / ".github/workflows/common.yml").read_text()
+        tested = '${BUILD_SCRATCH:-$RUNNER_TEMP}/tested'
+        self.assertIn(f'TESTED_DIR="{tested}"', workflow)
+        seal = workflow.split("id: bundle", 1)[1].split("- name:", 1)[0]
+        self.assertIn(f'tested="{tested}"', seal)
+        self.assertLess(seal.index('make check-tested TESTED_DIR="$tested"'),
+                        seal.index('tar cf "$RUNNER_TEMP/tested.tar" -C "$tested" .'))
+
     def test_signer_rejects_different_bytes_or_checkout(self):
         binary = self.root / "container"
         binary.write_bytes(b"tested")
