@@ -1,5 +1,5 @@
 {
-  "originHash" : "559068e8d11816d3a8fca4de816b8cd1896a842cbfa469fa9d3c49fdd3c21922",
+  "originHash" : "ef827ef01baec0caa09dd5d6a913642751b3ef2e39bfd47f86afe3f23d7c1928",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -33,7 +33,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/stephenlclarke/container-engine-api.git",
       "state" : {
-        "revision" : "8acc11ae2e81fa5adf60bfa1312c905e2fae8e08"
+        "revision" : "6e8c932fc8755a4b922fd239426e9029be0554e0"
       }
     },
     {
@@ -41,7 +41,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/stephenlclarke/containerization.git",
       "state" : {
-        "revision" : "cc3d221dd997632130d3de5f2531d23f855d7ad3"
+        "revision" : "c0607ac9aa5b759141506fbd8fc01f423d433f1e"
       }
     },
     {
@@ -272,9 +272,9 @@
     {
       "identity" : "swift-nio-ssl",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-nio-ssl.git",
+      "location" : "https://github.com/stephenlclarke/swift-nio-ssl.git",
       "state" : {
-        "revision" : "322f3c2a4a21df31c84ca416bf65ee5e9059e440"
+        "revision" : "aee34db2144717ddce7bd145e45cf4fb9dab73fb"
       }
     },
     {
