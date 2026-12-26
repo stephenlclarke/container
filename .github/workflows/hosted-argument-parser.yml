@@ -28,7 +28,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: "1"
     defaults:
       run:
@@ -50,10 +50,12 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_ARCH" == ARM64 ]]
-          [[ "$(xcodebuild -version)" == $'Xcode 27.0\nBuild version 27A266a' ]]
-          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 27.0 ]]
+          [[ "$(xcodebuild -version)" == $'Xcode 27.3\nBuild version 27C47' ]]
+          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 27.3 ]]
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          printf '%s  %s\n' b57cfc491bdb4fd38c1c044fa558b2578fb560d630219a82f76b9b181f45789c "$sdk/SDKSettings.json" | shasum -a 256 -c -
           swiftc="$(xcrun -f swiftc)"
-          printf '%s  %s\n' 84b410d8143298f90ab0b721d488dab90e2fdbf23577ae6186162832a1155cb7 "$swiftc" | shasum -a 256 -c -
+          printf '%s  %s\n' 0cecabe736faa93e71043e52204cdf1fe59e7f714c2a469ff1da373a251efc21 "$swiftc" | shasum -a 256 -c -
           curl -fsSL --retry 3 https://releases.bazel.build/8.8.0/release/bazel-8.8.0-darwin-arm64 -o "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           chmod 700 "$RUNNER_TEMP/bazel-8.8.0-darwin-arm64"
           python3 -m unittest discover -s Tools/bazel -p test_bazel_environment.py
