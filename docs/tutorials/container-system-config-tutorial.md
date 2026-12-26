@@ -103,6 +103,7 @@ cpus = 2
 memory = "2048mb"
 rosetta = true
 image = "ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:5598b550fe76ad4992de94a3f80811326e2f7bd85147a5343bc1edd2205402dd"
+debug = false
 
 [container]
 cpus = 8

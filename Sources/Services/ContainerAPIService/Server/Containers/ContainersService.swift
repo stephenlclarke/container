@@ -6342,7 +6342,7 @@ public actor ContainersService {
     }
 
     static func containerPath(root: URL, id: String) throws -> URL {
-        guard let component = FilePath.Component(id), case .regular = component.kind else {
+        guard let component = FilePath.Component(id), component.kind == .regular, component.string == id else {
             throw ContainerizationError(
                 .invalidArgument,
                 message: "container ID \(id) is not a valid path component"
