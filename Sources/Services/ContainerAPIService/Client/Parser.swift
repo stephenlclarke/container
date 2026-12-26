@@ -2319,21 +2319,12 @@ public struct Parser {
 
             let absoluteHostPath = FilePathOps.absolutePath(FilePath(hostPath))
 
-            if FileManager.default.fileExists(atPath: absoluteHostPath.string) {
-                do {
-                    let attrs = try FileManager.default.attributesOfItem(atPath: absoluteHostPath.string)
-                    if let fileType = attrs[.type] as? FileAttributeType, fileType == .typeSocket {
-                        throw ContainerizationError(
-                            .invalidArgument,
-                            message: "host socket \(absoluteHostPath) already exists and may be in use")
-                    }
-                    // If it exists but is not a socket, we can remove it and create socket
-                    try FileManager.default.removeItem(atPath: absoluteHostPath.string)
-                } catch let error as ContainerizationError {
-                    throw error
-                } catch {
-                    // For other file system errors, continue with creation
-                }
+            if FileManager.default.fileExists(atPath: absoluteHostPath.string)
+                || (try? FileManager.default.destinationOfSymbolicLink(atPath: absoluteHostPath.string)) != nil
+            {
+                throw ContainerizationError(
+                    .invalidArgument,
+                    message: "host path \(absoluteHostPath) already exists; refusing to overwrite")
             }
 
             let hostDir = absoluteHostPath.removingLastComponent()

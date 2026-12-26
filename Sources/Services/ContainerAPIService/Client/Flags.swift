@@ -576,7 +576,7 @@ public struct Flags {
         @Option(
             name: .customLong("publish-socket"),
             help: .init(
-                "Publish a socket from container to host (format: host_path:container_path)",
+                "Publish a socket from container to an unused host path (format: host_path:container_path)",
                 valueName: "spec"
             )
         )
