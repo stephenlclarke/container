@@ -23,19 +23,12 @@ class Container < Formula
     bin.env_script_all_files libexec/"bin", CONTAINER_INSTALL_ROOT: opt_prefix
   end
 
-  def post_install
-    system libexec/"ensure-container-stopped.sh", "-a"
-    compose_plugin = HOMEBREW_PREFIX/"opt/container-compose/libexec/container-plugins/compose"
-    plugin_dir = opt_prefix/"libexec/container-plugins"
-    if compose_plugin.exist?
-      plugin_dir.mkpath
-      plugin_link = plugin_dir/"compose"
-      if plugin_link.symlink? || plugin_link.file?
-        rm plugin_link
-      elsif plugin_link.directory?
-        rm_r plugin_link
-      end
-      ln_s compose_plugin, plugin_link
+  post_install_steps do
+    run "ensure-container-stopped.sh", args: ["-a"], base: :libexec
+    if_path_exists "opt/container-compose/libexec/container-plugins/compose", base: :homebrew_prefix do
+      remove "container-plugins/compose", base: :libexec, recursive: true
+      symlink "opt/container-compose/libexec/container-plugins/compose", "container-plugins/compose",
+              source_base: :homebrew_prefix, target_base: :libexec
     end
   end
 

@@ -39,7 +39,7 @@ struct DockerSemanticHelperClientTests {
     func verifiedHelperPerformsPinnedSemantics() throws {
         let client = try makeClient(generation: 1)
 
-        #expect(client.manifest.goVersion == "go1.25.6")
+        #expect(client.manifest.goVersion == "go1.27.4")
         #expect(
             client.manifest.mobyCommit
                 == "6bc6209b88a7a834c91f77d848e025c79e0227a1"
