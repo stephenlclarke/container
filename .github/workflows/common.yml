@@ -21,13 +21,16 @@ on:
 jobs:
   buildAndTest:
     name: Build and test the project
-    # Only the owner's signed, same-repository PRs can use the private Mac.
-    # Publication always uses the hosted builder and signer.
+    # Only the owner's signed PRs and protected main can use the dedicated Mac.
+    # This job has no signing key or OIDC permission.
     runs-on: >-
-      ${{ github.event_name == 'pull_request' && github.repository == 'stephenlclarke/container'
+      ${{ github.repository == 'stephenlclarke/container'
+      && ((github.event_name == 'pull_request' && !inputs.publish
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login == github.repository_owner
-      && github.actor == github.repository_owner && !inputs.publish
+      && github.actor == github.repository_owner)
+      || (inputs.publish && github.ref == 'refs/heads/main' && github.ref_protected
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')))
       && fromJSON('["self-hosted","macOS","ARM64","container-only"]') || 'xcode-27' }}
     timeout-minutes: 90
     outputs:
@@ -46,10 +49,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_EVENT_NAME" == pull_request && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$RUNNER_ARCH" == ARM64 && "$GITHUB_REPOSITORY" == stephenlclarke/container ]]
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]]
+          fi
           echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
           if [[ -w /Volumes/SSD/cf ]]; then
-            work=$(mktemp -d /Volumes/SSD/cf/container-pr.XXXXXXXX)
+            work=$(mktemp -d /Volumes/SSD/cf/container-build.XXXXXXXX)
             {
               echo "BUILD_SCRATCH=$work"
               echo "TMPDIR=$work"
@@ -131,13 +137,15 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           make release-symbols SDK_ROOT="${BUILD_SCRATCH:-$RUNNER_TEMP}/sdk"
-          cp bin/release/bundle/container-dSYM.zip "$RUNNER_TEMP/tested/"
+          cp bin/release/bundle/container-dSYM.zip "${BUILD_SCRATCH:-$RUNNER_TEMP}/tested/"
 
       - name: Seal tested products for signing
         if: inputs.publish
         id: bundle
         run: |
-          COPYFILE_DISABLE=1 tar cf "$RUNNER_TEMP/tested.tar" -C "$RUNNER_TEMP/tested" .
+          tested="${BUILD_SCRATCH:-$RUNNER_TEMP}/tested"
+          make check-tested TESTED_DIR="$tested"
+          COPYFILE_DISABLE=1 tar cf "$RUNNER_TEMP/tested.tar" -C "$tested" .
           echo "checksum=$(shasum -a 256 "$RUNNER_TEMP/tested.tar" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "artifact=tested-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
@@ -206,10 +214,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Remove this PR's temporary build products
+      - name: Remove temporary build products
         if: always() && runner.environment == 'self-hosted'
         shell: bash
         run: |
-          if [[ "${BUILD_SCRATCH:-}" =~ ^/Volumes/SSD/cf/container-pr[.][a-zA-Z0-9]{8}$ ]]; then
+          if [[ "${BUILD_SCRATCH:-}" =~ ^/Volumes/SSD/cf/container-build[.][a-zA-Z0-9]{8}$ ]]; then
             rm -rf -- "$BUILD_SCRATCH"
           fi

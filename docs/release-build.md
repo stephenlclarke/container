@@ -36,8 +36,12 @@ does not supply any release products.
 A relevant push to main or a release branch starts **Prebuilt Binaries**.
 A numeric version tag uses the same pipeline with matching debug symbols
 and produces a draft installer release. Each run builds its own commit.
-The owner's signed PRs can run on the dedicated Mac. Release builds and
-Developer ID signing use GitHub-hosted runners.
+The dedicated Mac handles the owner's signed PRs and protected main builds.
+It uses the pinned Xcode installation and the SSD when available. The main
+coverage job uploads its report to a separate Ubuntu scanner. The local
+runner has no signing or attestation permissions. GitHub-hosted Macs sign
+and attest the tested archive. Other refs use the hosted builder and must
+match the same SDK lock.
 
 1. The build job uploads a tar file after tests pass. The receipt binds all
    13 executables to the commit and both locks. The job also returns the tar digest.
