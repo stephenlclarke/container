@@ -137,7 +137,7 @@ jobs:
         if: inputs.publish
         id: bundle
         run: |
-          tar cf "$RUNNER_TEMP/tested.tar" -C "$RUNNER_TEMP/tested" .
+          COPYFILE_DISABLE=1 tar cf "$RUNNER_TEMP/tested.tar" -C "$RUNNER_TEMP/tested" .
           echo "checksum=$(shasum -a 256 "$RUNNER_TEMP/tested.tar" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "artifact=tested-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 

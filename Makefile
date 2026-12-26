@@ -503,7 +503,7 @@ homebrew-package package-tested: $(STAGING_DIR)
 	$(CHECK_SIGNED)
 	@install scripts/ensure-container-stopped.sh "$(join $(STAGING_DIR), libexec/ensure-container-stopped.sh)"
 	@mkdir -p "$(dir $(HOMEBREW_ARCHIVE))"
-	@tar -czf "$(HOMEBREW_ARCHIVE)" -C "$(STAGING_DIR)" .
+	@COPYFILE_DISABLE=1 tar -czf "$(HOMEBREW_ARCHIVE)" -C "$(STAGING_DIR)" .
 	@scripts/write-sha256-sidecar.sh "$(HOMEBREW_ARCHIVE)"
 	@rm -rf "$(STAGING_DIR)"
 .PHONY: dsym

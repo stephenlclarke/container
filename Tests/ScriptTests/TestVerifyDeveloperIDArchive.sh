@@ -15,6 +15,8 @@
 
 set -euo pipefail
 
+# Exclude AppleDouble metadata so BSD tar and GNU tar store the same fixtures.
+export COPYFILE_DISABLE=1
 TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "${TEST_ROOT}"' EXIT
 
