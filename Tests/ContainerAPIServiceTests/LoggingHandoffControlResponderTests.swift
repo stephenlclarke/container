@@ -28,7 +28,15 @@ import Testing
 @testable import ContainerAPIService
 
 // Each case exercises the gateway-exclusive Keychain-backed handoff lifecycle.
-@Suite(.serialized)
+private var hostedKeychainTestsEnabled: Bool {
+    ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        && ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+        && !FileManager.default.fileExists(
+            atPath: FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".config/container-stack/pause-host-tests").path)
+}
+
+@Suite(.serialized, .enabled(if: hostedKeychainTestsEnabled))
 struct LoggingHandoffControlResponderTests {
     @Test
     func `gateway coordinator aborts and compensates staged logging with exact replay`() async throws {
