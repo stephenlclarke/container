@@ -83,7 +83,7 @@ gh() {
         self.assertIn("promote_to_tap=false", main_lane)
         self.assertIn("promote_to_tap=true", release_lane)
         self.assertIn(
-            "if: steps.lane.outputs.promote_to_tap == 'true'\n"
+            "if: needs.package.outputs.promote_to_tap == 'true'\n"
             "        id: tap-token",
             workflow,
         )

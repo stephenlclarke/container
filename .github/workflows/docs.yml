@@ -1,0 +1,70 @@
+name: Publish API documentation
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency: container-pages
+
+jobs:
+  generate:
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate DocC
+        run: |
+          make docs
+          test -s _site/index.html
+          test -d _site/documentation
+          tar cfz _site.tgz _site
+
+      - name: Save documentation artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-docs
+          path: "./_site.tgz"
+          retention-days: 14
+
+  uploadPages:
+    needs: generate
+    permissions:
+      contents: read
+      pages: write
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Setup Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+
+      - name: Download a single artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-docs
+
+      - name: Add API docs to documentation
+        run: |
+          tar xfz _site.tgz
+
+      - name: Upload Artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: "./_site"
+
+  deployDocs:
+    name: Deploy release documentation
+    needs: uploadPages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5
