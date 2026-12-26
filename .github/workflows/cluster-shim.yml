@@ -1,0 +1,43 @@
+name: Linux cluster shim
+
+on: workflow_call
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # Docker Official Image mirrored by ECR Public, pinned to the Docker Hub digest.
+    container: public.ecr.aws/docker/library/swift:6.3.0-noble@sha256:9949aac363e63fe96c44d08e3d00878fecbad7f50cb5450067c702012d6990e4
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install system dependencies
+        run: |
+          set -eu
+          for attempt in 1 2 3; do
+            if apt-get -o Acquire::http::No-Cache=true update -o APT::Update::Error-Mode=any &&
+               apt-get install -y --no-install-recommends make; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
+
+      - name: Install Static Linux SDK
+        run: make -C cluster-shim linux-sdk
+
+      - name: Build cluster-shim (static musl, aarch64)
+        run: make -C cluster-shim build-native ARCH=aarch64
+
+      - name: Upload cluster-shim
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cluster-shim
+          path: cluster-shim/bin/cluster-shim
+          if-no-files-found: error

@@ -300,6 +300,10 @@ extension APIServer {
                     status: .native
                 ),
                 ContainerEngineProviderCapability(
+                    identifier: "engine.route.ContainerRestart",
+                    status: .native
+                ),
+                ContainerEngineProviderCapability(
                     identifier: "engine.route.ContainerWait",
                     status: .native
                 ),
@@ -332,6 +336,9 @@ extension APIServer {
                     status: .native
                 ),
             ]
+            let execCapabilities = try ContainerDockerExecController.routeIdentifiers.sorted().map {
+                try ContainerEngineProviderCapability(identifier: "engine.route.\($0)", status: .native)
+            }
             let declaration = try ContainerEngineProviderDeclaration(
                 profile: .enhanced,
                 kind: .containerAuthority,
@@ -345,7 +352,7 @@ extension APIServer {
                     "containerization": ReleaseVersion.containerizationRef(),
                 ],
                 stateSchemaVersion: 1,
-                capabilities: capabilities
+                capabilities: capabilities + execCapabilities
             )
             let fingerprint = try ContainerEngineProviderFingerprint(
                 declaration: declaration,
@@ -379,10 +386,13 @@ extension APIServer {
                 containerSystemConfig: containerSystemConfig
             )
             let volumeBackend = ContainerDockerVolumeBackend(volumes: volumesService)
-            let controller = try DockerLoggingAPIController(
+            let loggingController = try DockerLoggingAPIController(
                 backend: backend,
                 sharedResponseBackend: backend,
                 volumeBackend: volumeBackend
+            )
+            let controller = try ContainerDockerExecController(
+                containers: containersService, fallback: loggingController
             )
             let objectStore = ProviderHandoffBundleObjectStore(
                 root: stateRoot.appendingPathComponent(
@@ -619,7 +629,7 @@ extension APIServer {
                     isDirectory: true
                 )
             )
-            let service = try ContainersService(
+            let service = try await ContainersService(
                 appRoot: appRootURL,
                 pluginLoader: pluginLoader,
                 containerSystemConfig: containerSystemConfig,

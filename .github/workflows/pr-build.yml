@@ -9,7 +9,8 @@ on:
     types: [opened, reopened, synchronize]
 
 concurrency:
-  group: pr-build-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # PR numbers distinguish same-named branches from different forks.
+  group: pr-build-${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -19,6 +20,7 @@ jobs:
     outputs:
       heavy: ${{ steps.filter.outputs.heavy }}
       protobuf: ${{ steps.filter.outputs.protobuf }}
+      sonar: ${{ steps.sonar.outputs.enabled }}
     steps:
       - name: Checkout workflow tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,6 +38,15 @@ jobs:
             --jq '.[].filename' > "$changed_files"
 
           python3 scripts/classify-build-inputs.py "$changed_files" >> "$GITHUB_OUTPUT"
+
+      - name: Select fork SonarQube coverage
+        id: sonar
+        env:
+          SONAR_ENABLED: >-
+            ${{ github.repository == 'stephenlclarke/container'
+                && github.event.pull_request.head.repo.full_name == github.repository
+                && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        run: printf 'enabled=%s\n' "$SONAR_ENABLED" >> "$GITHUB_OUTPUT"
 
   verify-signatures:
     name: Verify commit signatures
@@ -82,14 +93,29 @@ jobs:
   build:
     name: Invoke build
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.sonar == 'true'
     uses: ./.github/workflows/common.yml
     with:
       release: false
       coverage: ${{ github.repository == 'apple/container' }}
       pr_number: ${{ github.event.pull_request.number }}
       check_protobuf: ${{ needs.changes.outputs.protobuf == 'true' }}
+      sonar_pr_coverage: ${{ needs.changes.outputs.sonar == 'true' }}
+      use_xcode_27_runner: ${{ needs.changes.outputs.sonar == 'true' }}
     secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+
+  sonar:
+    name: SonarQube
+    needs: [changes, build]
+    if: needs.changes.outputs.sonar == 'true'
+    uses: ./.github/workflows/sonar.yml
+    with:
+      use_pr_coverage_artifact: true
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     permissions:
       contents: read
       packages: read
