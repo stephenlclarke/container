@@ -31,7 +31,7 @@ import Testing
 @testable import ContainerAPIService
 @testable import ContainerPlugin
 
-struct ContainerLoggingAuthorityBoundaryTests {
+struct ContainerLoggingAuthorityIntegrationTests {
     @Test func providerUpgradeMigratesAndResealsDurableConfigurationBeforeCutover() async throws {
         try await withTemporaryRoot { root in
             let identity = LogDriverProviderIdentity(
@@ -52,7 +52,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     )
                 ]
             )
-            let sourceService = try makeService(
+            let sourceService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: sourcePlane
@@ -96,7 +96,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     ),
                 ]
             )
-            let upgradeService = try makeService(
+            let upgradeService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: upgradePlane
@@ -146,7 +146,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     )
                 ]
             )
-            let restartedService = try makeService(
+            let restartedService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: restartedPlane
@@ -181,7 +181,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     )
                 ]
             )
-            let sourceService = try makeService(
+            let sourceService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: sourcePlane
@@ -228,7 +228,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     ),
                 ]
             )
-            let interruptedService = try makeService(
+            let interruptedService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: interruptedPlane
@@ -269,7 +269,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     ),
                 ]
             )
-            let resumedService = try makeService(
+            let resumedService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: resumedPlane
@@ -312,7 +312,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     )
                 ]
             )
-            let sourceService = try makeService(
+            let sourceService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: sourcePlane
@@ -352,7 +352,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     ),
                 ]
             )
-            let upgradeService = try makeService(
+            let upgradeService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: upgradePlane
@@ -396,7 +396,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     )
                 ]
             )
-            let sourceService = try makeService(
+            let sourceService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: sourcePlane
@@ -447,7 +447,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     ),
                 ]
             )
-            let upgradeService = try makeService(
+            let upgradeService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: upgradePlane
@@ -496,7 +496,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     )
                 ]
             )
-            let sourceService = try makeService(
+            let sourceService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: sourcePlane
@@ -544,7 +544,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     ),
                 ]
             )
-            let interruptedService = try makeService(
+            let interruptedService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: interruptedPlane
@@ -592,7 +592,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     ),
                 ]
             )
-            let resumedService = try makeService(
+            let resumedService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 remoteLogDriverPlane: resumedPlane
@@ -625,7 +625,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                 ]
             )
             let catalogProvider = StaticLogDriverCatalogProvider(catalog: catalog)
-            let sealingService = try makeService(
+            let sealingService = try await makeService(
                 appRoot: root,
                 includeRuntime: false,
                 logDriverCatalogProvider: catalogProvider
@@ -651,7 +651,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                 logging: sealed.configuration
             )
 
-            let authoritativeService = try makeService(
+            let authoritativeService = try await makeService(
                 appRoot: root,
                 includeRuntime: true,
                 logDriverCatalogProvider: catalogProvider
@@ -681,7 +681,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                     descriptor
                 ]
             )
-            let service = try makeService(
+            let service = try await makeService(
                 appRoot: root,
                 includeRuntime: false,
                 logDriverCatalogProvider: StaticLogDriverCatalogProvider(
@@ -734,7 +734,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                 descriptors: BuiltinLogDriverDescriptors.current.descriptors + [descriptor]
             )
             let provider = RecordingLogDriverCatalogProvider(catalog: catalog)
-            let service = try makeService(
+            let service = try await makeService(
                 appRoot: root,
                 includeRuntime: false,
                 logDriverCatalogProvider: provider
@@ -762,153 +762,6 @@ struct ContainerLoggingAuthorityBoundaryTests {
                 configuration: sealed.configuration
             )
             #expect(await provider.requestCount == 2)
-            #expect(await provider.selectedDrivers == ["test-remote-alias", descriptor.driver])
-            #expect(await provider.fullCatalogCalls == 0)
-        }
-    }
-
-    @Test func typedDefaultAndExplicitDriversOnlyRequestSelectedCatalog() async throws {
-        try await withTemporaryRoot { root in
-            let provider = RecordingLogDriverCatalogProvider(
-                catalog: BuiltinLogDriverDescriptors.current
-            )
-            let service = try makeService(
-                appRoot: root,
-                includeRuntime: false,
-                logDriverCatalogProvider: provider
-            )
-
-            let defaultPlan = try await service.prepareLoggingForCreate(
-                configuration: .default,
-                request: ContainerLogRequest(driver: nil)
-            )
-            let defaultSealed = try await service.sealLoggingForCreate(
-                containerID: "selected-default",
-                plan: defaultPlan
-            )
-            _ = try await service.validateLoggingForStart(
-                containerID: "selected-default",
-                configuration: defaultSealed.configuration
-            )
-
-            let explicitPlan = try await service.prepareLoggingForCreate(
-                configuration: .default,
-                request: ContainerLogRequest(driver: "none")
-            )
-            let explicitSealed = try await service.sealLoggingForCreate(
-                containerID: "selected-none",
-                plan: explicitPlan
-            )
-            _ = try await service.validateLoggingForStart(
-                containerID: "selected-none",
-                configuration: explicitSealed.configuration
-            )
-
-            _ = try await service.prepareLoggingForCreate(
-                configuration: .default,
-                request: nil
-            )
-            #expect(
-                await provider.selectedDrivers
-                    == ["json-file", "json-file", "none", "none"]
-            )
-            #expect(await provider.fullCatalogCalls == 0)
-        }
-    }
-
-    @Test func systemDefaultJournaldIsSelectedForReadiness() async throws {
-        try await withTemporaryRoot { root in
-            let catalog = try LogDriverCatalog(
-                descriptors: BuiltinLogDriverDescriptors.current.descriptors
-                    + [JournaldLogDriverContract.descriptor()]
-            )
-            let provider = RecordingLogDriverCatalogProvider(catalog: catalog)
-            let service = try makeService(
-                appRoot: root,
-                includeRuntime: false,
-                logDriverCatalogProvider: provider,
-                logging: LoggingConfig(driver: "journald")
-            )
-            let plan = try await service.prepareLoggingForCreate(
-                configuration: .default,
-                request: ContainerLogRequest(driver: nil)
-            )
-            let sealed = try await service.sealLoggingForCreate(
-                containerID: "default-journald",
-                plan: plan
-            )
-            _ = try await service.validateLoggingForStart(
-                containerID: "default-journald",
-                configuration: sealed.configuration
-            )
-            #expect(await provider.selectedDrivers == ["journald", "journald"])
-            #expect(await provider.fullCatalogCalls == 0)
-        }
-    }
-
-    @Test func unavailableSelectedJournaldFailsAtCreateAndStart() async throws {
-        try await withTemporaryRoot { root in
-            let available = try LogDriverCatalog(
-                descriptors: BuiltinLogDriverDescriptors.current.descriptors
-                    + [JournaldLogDriverContract.descriptor()]
-            )
-            let unavailable = BuiltinLogDriverDescriptors.current
-            let provider = RecordingLogDriverCatalogProvider(
-                catalogs: [available, unavailable]
-            )
-            let service = try makeService(
-                appRoot: root,
-                includeRuntime: false,
-                logDriverCatalogProvider: provider,
-                logging: LoggingConfig(driver: "journald")
-            )
-            let plan = try await service.prepareLoggingForCreate(
-                configuration: .default,
-                request: ContainerLogRequest(driver: nil)
-            )
-            let sealed = try await service.sealLoggingForCreate(
-                containerID: "unavailable-journald",
-                plan: plan
-            )
-            let startError = await #expect(throws: ContainerizationError.self) {
-                try await service.validateLoggingForStart(
-                    containerID: "unavailable-journald",
-                    configuration: sealed.configuration
-                )
-            }
-            #expect(startError?.code == .invalidState)
-            #expect(startError?.message.contains("not registered") == true)
-            let createError = await #expect(throws: ContainerLogResolutionError.self) {
-                try await service.prepareLoggingForCreate(
-                    configuration: .default,
-                    request: ContainerLogRequest(driver: nil)
-                )
-            }
-            #expect(createError == .unknownDriver("journald"))
-            #expect(await provider.selectedDrivers == ["journald", "journald", "journald"])
-            #expect(await provider.fullCatalogCalls == 0)
-        }
-    }
-
-    @Test func unknownSelectedDriverStillFailsAtCreate() async throws {
-        try await withTemporaryRoot { root in
-            let provider = RecordingLogDriverCatalogProvider(
-                catalog: BuiltinLogDriverDescriptors.current
-            )
-            let service = try makeService(
-                appRoot: root,
-                includeRuntime: false,
-                logDriverCatalogProvider: provider
-            )
-            let error = await #expect(throws: ContainerLogResolutionError.self) {
-                try await service.prepareLoggingForCreate(
-                    configuration: .default,
-                    request: ContainerLogRequest(driver: "unregistered-driver")
-                )
-            }
-            #expect(error == .unknownDriver("unregistered-driver"))
-            #expect(await provider.selectedDrivers == ["unregistered-driver"])
-            #expect(await provider.fullCatalogCalls == 0)
         }
     }
 
@@ -925,7 +778,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             let provider = RecordingLogDriverCatalogProvider(
                 catalogs: [createCatalog, startCatalog]
             )
-            let service = try makeService(
+            let service = try await makeService(
                 appRoot: root,
                 includeRuntime: false,
                 logDriverCatalogProvider: provider
@@ -948,15 +801,13 @@ struct ContainerLoggingAuthorityBoundaryTests {
             #expect(error?.code == .invalidState)
             #expect(error?.message.contains("provider generation") == true)
             #expect(await provider.requestCount == 2)
-            #expect(await provider.selectedDrivers == [createDescriptor.driver, createDescriptor.driver])
-            #expect(await provider.fullCatalogCalls == 0)
         }
     }
 
     @Test func sealedCreateConfigurationIsIdenticalAcrossRuntimeAndSnapshotPersistence() async throws {
         try await withTemporaryRoot { root in
             let secret = "DO_NOT_EXPOSE_THIS_VALUE"
-            let service = try makeService(appRoot: root, includeRuntime: false)
+            let service = try await makeService(appRoot: root, includeRuntime: false)
             let plan = try ContainersService.prepareLoggingForCreate(
                 configuration: .default,
                 request: ContainerLogRequest(
@@ -1039,7 +890,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             )
             let logging = try prepared.finalizedConfiguration(protectedReference: reference)
             try persistConfiguration(appRoot: root, id: id, logging: logging)
-            let service = try makeService(appRoot: root, includeRuntime: true)
+            let service = try await makeService(appRoot: root, includeRuntime: true)
 
             let error = await #expect(throws: ContainerizationError.self) {
                 try await service.bootstrap(id: id, stdio: [], dynamicEnv: [:])
@@ -1068,7 +919,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             )
             let logging = try prepared.finalizedConfiguration(protectedReference: nil)
             try persistConfiguration(appRoot: root, id: id, logging: logging)
-            let service = try makeService(appRoot: root, includeRuntime: true)
+            let service = try await makeService(appRoot: root, includeRuntime: true)
 
             let error = await #expect(throws: ContainerizationError.self) {
                 try await service.bootstrap(id: id, stdio: [], dynamicEnv: [:])
@@ -1099,7 +950,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             let logging = try prepared.finalizedConfiguration(protectedReference: nil)
             try persistConfiguration(appRoot: root, id: id, logging: logging)
 
-            let service = try makeService(appRoot: root, includeRuntime: true)
+            let service = try await makeService(appRoot: root, includeRuntime: true)
             let backend = ContainerDockerLoggingBackend(containers: service)
             let error = await #expect(throws: DockerLoggingBackendError.self) {
                 try await backend.startContainer(containerID: id)
@@ -1118,7 +969,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             #expect((initialState["StartedAt"] as? String) == "0001-01-01T00:00:00Z")
             #expect((initialState["FinishedAt"] as? String) == "0001-01-01T00:00:00Z")
 
-            let restartedService = try makeService(appRoot: root, includeRuntime: true)
+            let restartedService = try await makeService(appRoot: root, includeRuntime: true)
             let restartedBackend = ContainerDockerLoggingBackend(containers: restartedService)
             let restartedObject = try #require(
                 JSONSerialization.jsonObject(
@@ -1141,7 +992,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             let objectURL = protectedObjectURL(appRoot: root, objectID: orphan.objectID)
             #expect(FileManager.default.fileExists(atPath: objectURL.path))
 
-            _ = try makeService(appRoot: root, includeRuntime: false)
+            _ = try await makeService(appRoot: root, includeRuntime: false)
 
             #expect(!FileManager.default.fileExists(atPath: objectURL.path))
         }
@@ -1161,7 +1012,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
                 withIntermediateDirectories: true
             )
 
-            _ = try makeService(appRoot: root, includeRuntime: false)
+            _ = try await makeService(appRoot: root, includeRuntime: false)
 
             #expect(FileManager.default.fileExists(atPath: objectURL.path))
         }
@@ -1190,7 +1041,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             let logging = try prepared.finalizedConfiguration(protectedReference: reference)
             let bundle = try persistConfiguration(appRoot: root, id: id, logging: logging)
             let objectURL = protectedObjectURL(appRoot: root, objectID: reference.objectID)
-            let service = try makeService(appRoot: root, includeRuntime: true)
+            let service = try await makeService(appRoot: root, includeRuntime: true)
 
             #expect(Darwin.chmod(storeRoot.path, mode_t(0o755)) == 0)
             defer { _ = Darwin.chmod(storeRoot.path, mode_t(0o700)) }
@@ -1200,7 +1051,7 @@ struct ContainerLoggingAuthorityBoundaryTests {
             #expect(FileManager.default.fileExists(atPath: objectURL.path))
             #expect(Darwin.chmod(storeRoot.path, mode_t(0o700)) == 0)
 
-            _ = try makeService(appRoot: root, includeRuntime: false)
+            _ = try await makeService(appRoot: root, includeRuntime: false)
             #expect(!FileManager.default.fileExists(atPath: objectURL.path))
         }
     }
@@ -1218,17 +1069,16 @@ struct ContainerLoggingAuthorityBoundaryTests {
         logDriverCatalogProvider: any LogDriverCatalogProviding = StaticLogDriverCatalogProvider(
             catalog: BuiltinLogDriverDescriptors.current
         ),
-        remoteLogDriverPlane: AuthorityRemoteLogDriverPlane? = nil,
-        logging: LoggingConfig = .init()
-    ) throws -> ContainersService {
-        try ContainersService(
+        remoteLogDriverPlane: AuthorityRemoteLogDriverPlane? = nil
+    ) async throws -> ContainersService {
+        try await ContainersService(
             appRoot: appRoot,
             pluginLoader: try makePluginLoader(
                 appRoot: appRoot,
                 includeRuntime: includeRuntime
             ),
-            containerSystemConfig: ContainerSystemConfig(logging: logging),
-            log: Logger(label: "ContainerLoggingAuthorityBoundaryTests"),
+            containerSystemConfig: ContainerSystemConfig(),
+            log: Logger(label: "ContainerLoggingAuthorityIntegrationTests"),
             logDriverCatalogProvider: logDriverCatalogProvider,
             remoteLogDriverPlane: remoteLogDriverPlane
         )
@@ -1444,8 +1294,6 @@ struct ContainerLoggingAuthorityBoundaryTests {
 private actor RecordingLogDriverCatalogProvider: LogDriverCatalogProviding {
     private var catalogs: [LogDriverCatalog]
     private(set) var requestCount = 0
-    private(set) var fullCatalogCalls = 0
-    private(set) var selectedDrivers = [String]()
 
     init(catalog: LogDriverCatalog) {
         self.catalogs = [catalog]
@@ -1457,16 +1305,6 @@ private actor RecordingLogDriverCatalogProvider: LogDriverCatalogProviding {
     }
 
     func logDriverCatalog() async throws -> LogDriverCatalog {
-        fullCatalogCalls += 1
-        return nextCatalog()
-    }
-
-    func logDriverCatalog(forSelectedDriver driver: String) async throws -> LogDriverCatalog {
-        selectedDrivers.append(driver)
-        return nextCatalog()
-    }
-
-    private func nextCatalog() -> LogDriverCatalog {
         requestCount += 1
         if catalogs.count > 1 {
             return catalogs.removeFirst()

@@ -281,9 +281,13 @@ struct ContainerTestSupportTests {
                 *) exit 1 ;;
               esac
             fi
+            if [ "$1" = "system" ] && [ "$2" = "property" ] && [ "$3" = "list" ]; then
+              printf '%s\\n' '{"diagnosticKind":"container-system-config-inspection-v1","logging":{"diagnosticKind":"logging-config-inspection-v1"},"registry":{"domain":"registry.example.test"}}'
+              exit 0
+            fi
             if [ "$1" = "image" ] && [ "$2" = "inspect" ]; then
               case "$3" in
-                expected) printf '%s\\n' '[{"configuration":{"name":"expected"},"variants":[]}]' ;;
+                expected) printf '%s\\n' '[{"configuration":{"name":"registry.example.test/expected:latest"},"variants":[]}]' ;;
                 mismatched) printf '%s\\n' '[{"configuration":{"name":"other"},"variants":[]}]' ;;
                 *) exit 1 ;;
               esac

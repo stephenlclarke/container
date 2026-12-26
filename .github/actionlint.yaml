@@ -3,3 +3,4 @@ self-hosted-runner:
     - tahoe
     - ARM64
     - container-only
+    - xcode-27

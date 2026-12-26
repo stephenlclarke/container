@@ -1,10 +1,13 @@
-# container
+# Container
 
 <!-- markdownlint-disable MD013 MD033 -->
 <p>
-  <img align="left" hspace="20" src="assets/container-icon.png" width="147" alt="container project icon: the standard three-row container service panel" />
-  <a href="https://github.com/stephenlclarke/container/actions/workflows/sonar.yml?query=branch%3Amain+event%3Apush"><img alt="Unit tests, SonarCloud and CodeQL" src="https://img.shields.io/github/actions/workflow/status/stephenlclarke/container/sonar.yml?branch=main&amp;label=unit%20tests%20and%20quality&amp;cacheSeconds=300" /></a>
+  <img align="left" hspace="20" src="assets/container-icon.png" width="200" alt="container project icon: the standard three-row container service panel" />
+  <a href="https://github.com/stephenlclarke/container/actions/workflows/merge-build.yml?query=branch%3Amain+event%3Apush"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/stephenlclarke/container/merge-build.yml?branch=main&amp;label=container%20project%20-%20merge%20build&amp;cacheSeconds=300" /></a>
+  <a href="https://github.com/stephenlclarke/container/actions/workflows/codeql.yml?query=branch%3Amain"><img alt="CodeQL" src="https://github.com/stephenlclarke/container/actions/workflows/codeql.yml/badge.svg?branch=main" /></a>
   <a href="https://github.com/stephenlclarke/container/actions/workflows/homebrew.yml?query=branch%3Amain"><img alt="Homebrew" src="https://github.com/stephenlclarke/container/actions/workflows/homebrew.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/stephenlclarke/container/actions/workflows/prebuilt-binaries.yml?query=branch%3Amain"><img alt="Prebuilt Binaries" src="https://github.com/stephenlclarke/container/actions/workflows/prebuilt-binaries.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/stephenlclarke/container/actions/workflows/sonar.yml?query=branch%3Amain"><img alt="SonarQube" src="https://github.com/stephenlclarke/container/actions/workflows/sonar.yml/badge.svg?branch=main" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=stephenlclarke_container"><img alt="Quality Gate Status" src="https://sonarcloud.io/api/project_badges/measure?project=stephenlclarke_container&amp;metric=alert_status" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=stephenlclarke_container"><img alt="Coverage" src="https://sonarcloud.io/api/project_badges/measure?project=stephenlclarke_container&amp;metric=coverage" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=stephenlclarke_container"><img alt="Bugs" src="https://sonarcloud.io/api/project_badges/measure?project=stephenlclarke_container&amp;metric=bugs" /></a>
@@ -14,215 +17,23 @@
   <a href="https://sonarcloud.io/summary/new_code?id=stephenlclarke_container"><img alt="Duplicated Lines" src="https://sonarcloud.io/api/project_badges/measure?project=stephenlclarke_container&amp;metric=duplicated_lines_density" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=stephenlclarke_container"><img alt="Lines of Code" src="https://sonarcloud.io/api/project_badges/measure?project=stephenlclarke_container&amp;metric=ncloc" /></a>
   <img alt="Repo Visitors" src="https://visitor-badge.laobi.icu/badge?page_id=stephenlclarke.container" />
+  <a href="docs/INSTALL.md"><img alt="Platform: macOS 26+ · Apple silicon" src="https://img.shields.io/badge/macOS%2026%2B%20%C2%B7%20Apple%20silicon-lightgrey" /></a>
 </p>
 <br clear="left" />
-<br>
 <!-- markdownlint-enable MD033 -->
 
-`container` is a tool that you can use to create and run Linux containers as
-lightweight virtual machines on your Mac. It's written in Swift, and optimized
-for Apple silicon.
+Create, build and run Linux containers in lightweight virtual machines on Apple silicon. This fork supplies the runtime and CLI for the matched [Container Compose](https://github.com/stephenlclarke/container-compose) stack.
 
-The tool consumes and produces
-[OCI-compatible container images](https://github.com/opencontainers/image-spec),
-so you can pull and run images from any standard container registry. You can
-push images that you build to those registries as well, and run the images in
-any other OCI-compatible application.
+## See it work
 
-`container` uses the
-[Containerization](https://github.com/apple/containerization) Swift package for
-low-level container, image, and process management.
+<!-- markdownlint-disable MD033 -->
+<img src="./docs/assets/landing-movie.gif" width="830" alt="Introductory movie: running a web server in a container, then opening an Ubuntu container machine that shares your home directory">
+<!-- markdownlint-enable MD033 -->
 
-The `stephenlclarke` fork supplies the runtime and CLI for the matched
-[`container-compose`](https://github.com/stephenlclarke/container-compose)
-release stack. That repository owns the canonical
-[stack map](https://github.com/stephenlclarke/container-compose#project-repositories),
-[current dependency pins](https://github.com/stephenlclarke/container-compose/blob/main/docs/project/STATUS.md),
-and [release policy](https://github.com/stephenlclarke/container-compose/blob/main/docs/guides/BUILD.md).
-`container system version` reports the exact runtime, `containerization`, and
-builder-shim revisions in an installed package.
+## Documentation
 
-As of 15 September 2026, source-bearing `main` revision `ef78345f59fd`
-passes the merge build, SonarQube, signed Prebuilt Binaries, and downstream
-matched-stack publication. Recent exact-main SonarQube analyses report an `OK`
-quality gate and 61.8–61.9% aggregate coverage; the tenth-point variation comes
-from repeated instrumented runs of unchanged source. They report 2.4%
-duplicated lines, 121,453 lines of code, and zero
-bugs, vulnerabilities, code smells, or security hotspots, with A reliability,
-security, and maintainability ratings. Coverage is materially below the
-Container-family's approximately 90% objective and remains an explicit quality
-gap; the green quality gate must not be read as 90% coverage.
-
-![introductory movie showing some basic commands](./docs/assets/landing-movie.gif)
-
-## Get started
-
-### Requirements
-
-You need a Mac with Apple silicon to run `container`. To build it, see the
-[BUILDING](./BUILDING.md) document.
-
-`container` is supported on macOS 26, since it takes advantage of new features
-and enhancements to virtualization and networking in this release. We do not
-support older versions of macOS and the `container` maintainers typically will
-not address issues that cannot be reproduced on macOS 26.
-
-### Initial install
-
-Download the latest signed installer package for `container` from the
-[GitHub release page](https://github.com/apple/container/releases).
-
-To install the tool, double-click the package file and follow the instructions.
-Enter your administrator password when prompted, to give the installer
-permission to place the installed files under `/usr/local`.
-
-The `stephenlclarke` fork also publishes a prebuilt Homebrew package. Follow
-[HOMEBREW.md](HOMEBREW.md) for the supported matched-stack install path.
-
-Start the system service with:
-
-```bash
-container system start
-```
-
-### Run your first container
-
-```bash
-container run --rm alpine echo hello
-```
-
-This pulls the `alpine` image, runs it in a lightweight Linux VM, prints `hello`, and
-removes the container when it exits. See the [tutorial](./docs/tutorials/start-here.md)
-for a fuller walkthrough that builds and publishes an image of your own.
-
-### Network interface names
-
-When attaching a network, `interface=NAME` assigns a stable name to its
-interface inside the Linux guest. For example:
-
-```bash
-container run --network default,interface=frontend alpine:latest ip link show frontend
-```
-
-### Additional interface addresses
-
-Repeat `address=IP` in a network attachment to configure additional IPv4 or
-IPv6 addresses inside the guest. Addresses without an explicit prefix use
-Docker-compatible address masks (`/16` for IPv4 and `/64` for IPv6):
-
-```bash
-container run \
-  --network default,address=198.51.100.8,address=2001:db8::8/64 \
-  alpine:latest ip address show
-```
-
-### Requested primary interface addresses
-
-Use `ip=IPv4` or `ip6=IPv6` in a network attachment to request its primary
-address. The address must be an allocatable member of the network's configured
-subnet; the network service reserves it so later dynamic allocations cannot
-reuse it. Values are addresses, not CIDRs:
-
-```bash
-container run --network backend,ip=192.0.2.8,ip6=2001:db8::8 alpine:latest ip address show eth0
-```
-
-### Upgrade or downgrade
-
-For both upgrading and downgrading, you can manually download and install the
-signed installer package by following the steps from
-[initial install](#initial-install) or use the `update-container.sh` script
-(installed to `/usr/local/bin`).
-
-If you're upgrading or downgrading, you must stop your existing `container`:
-
-```bash
-container system stop
-```
-
-To upgrade to the latest release, simply run the command below:
-
-```bash
-/usr/local/bin/update-container.sh
-```
-
-To downgrade, you must uninstall your existing `container` (the `-k` flag keeps
-your user data, while `-d` removes it):
-
-```bash
-/usr/local/bin/uninstall-container.sh -k
-/usr/local/bin/update-container.sh -v MAJOR.MINOR.PATCH
-```
-
-Start the system service with:
-
-```bash
-container system start
-```
-
-### Uninstall
-
-Use the `uninstall-container.sh` script (installed to `/usr/local/bin`) to
-remove `container` from your system. To remove your user data along with the
-tool, run:
-
-```bash
-/usr/local/bin/uninstall-container.sh -d
-```
-
-To retain your user data so that it is available should you reinstall later, run:
-
-```bash
-/usr/local/bin/uninstall-container.sh -k
-```
-
-## Next steps
-
-- Take [a guided tour of `container`](./docs/tutorials/start-here.md) by
-  building, running, and publishing a simple web server image.
-- Learn how to [use various `container` features](./docs/how-to.md).
-- Read a brief description and [technical overview](./docs/technical-overview.md)
-  of `container`.
-- Browse the [full command reference](./docs/command-reference.md).
-- [Build and run](./BUILDING.md) `container` on your own development system.
-- [Container-only Bazel build](./Tools/bazel/README.md): build, test, compare and package container and its dependencies in reusable layers. GitHub runs native unit coverage/SonarCloud and a separate production-product CodeQL scan in parallel for the same commit. `make bazel-unattended` runs the heavy Bazel, Linux, VM, CLI, benchmark and signed/notarized release-candidate checks on the laptop, retaining separate unit, integration and combined coverage. Packaging requires both hosted jobs to pass for the same commit and attempt; local admission can wait up to 90 minutes for them. The local wrapper protects shared services, verifies restoration before resuming workers and retains recovery records after interrupted cleanup. Nested controllers allow bounded child cleanup before escalation; ordinary commands retain their existing deadlines and ten-second termination grace. The existing per-layer runtime integration target can also use that guarded wrapper for focused diagnostics before full qualification. Qualification checks the published benchmark reference and live Docker resource identity before builds, reuses verified GitHub benchmark assets for previously measured versions and measures the changed candidate. The fork comparison also offers an opt-in fresh measurement of all five candidates while retaining historical Apple baselines. Release preparation preserves the exact measured binaries separately from the re-signed distribution. These commands create release candidates without publishing or replacing the installed runtime.
-- [Apple versus fork runtime benchmarks](./Tools/bazel/RUNTIME_BENCHMARK.md): `make bazel-final` finishes the build with repeated speed comparisons. Component qualification also measures matching optimized TLS handshake and encrypted-write workloads independently of compatibility-test results.
-
-The package graph pins the merged SwiftNIO SSL Darwin trust-alert fix at `aee34db2144717ddce7bd145e45cf4fb9dab73fb`. Rebuild and qualify the enhanced dependency layers before claiming that a compiled or installed Container binary includes it; the earlier TLS parity candidate remains historical evidence.
-The enhanced Container graph also selects `container-engine-api` revision `6e8c932fc8755a4b922fd239426e9029be0554e0` to match the nested Engine stream source. See the [issue](./docs/ISSUE-native-engine-stream-pin.md) and [PR handoff](./docs/PR-native-engine-stream-pin.md); source alignment alone does not qualify refreshed SDK binaries.
-
-- Local cleanup releases Colima's startup lock only after readiness succeeds; failed startup or surviving test controllers preserve recovery authority. Original archive verification remains a separate local test after retirement of automatic GitHub packaging.
-- View the fork's [DocC API reference](https://stephenlclarke.github.io/api/container/) in the integrated container developer documentation.
-- Compare the [Apple upstream API reference](https://apple.github.io/container/documentation/).
-
-Foreground interactive commands without a TTY, such as `container run -i --rm IMAGE sh`, now close the guest's primary stdin after all supplied bytes are drained. This lets a finite shell script exit at EOF. TTY, detached, and later attach sessions retain their existing input behavior. The dedicated, prewarmed and shared routes passed live integration at checkpoint `44a42b3c`, including all 412 CLI cases and warmup. Its hosted Swift/Sonar job passed at 81.1% new-code coverage. The whole run remains unqualified because historical benchmark admission rejected a first-launch timing comparison and a guest usable-memory difference; both failed records are preserved, and the reviewed comparison corrections require a new complete qualification.
-
-Normal qualification now [imports published guest and builder artifacts](./docs/ISSUE-published-lower-artifacts.md) with exact source, asset and OCI checks instead of rebuilding previously qualified lower layers. The unchanged builder and newly source-built 6db guest variants have been published and independently imported from their release assets; 213 tools tests pass. The new Container candidate still needs complete qualification, including current functional and performance checks.
-
-The optimized runtime now imports four published [native dependency layers](./docs/ISSUE-native-compiled-layers.md) and verifies all eight executable links against their sealed archives. At `db4088b1`, runtime smoke and VM integration passed, but instrumented integration failed because the native action verifier classified Bazel's input-free `BaselineCoverage` metadata as dependency source compilation. The failed run and its guarded host recovery remain recorded. The corrected verifier admits only that exact coverage metadata shape; a finite two-file recipe check preserves the original four published archives and their producer proofs. A new complete qualification is required.
-
-Component benchmarks now start only after integration passes. The `bf0e10bd` attempt passed the corrected native coverage check but failed two commit-command integration cases; their failed evidence remains intact. Blocking component timing after that failure preserves the complete benchmark workloads and release gates for a successful run.
-
-## Contributing
-
-Contributions to `container` are welcome and encouraged. Please see our
-[main contributing guide](https://github.com/apple/containerization/blob/main/CONTRIBUTING.md)
-for more information.
-
-`make coverage-sonar` runs the instrumented unit suite and emits project-confined LCOV plus SonarQube generic XML. The export includes `Sources/ContainerTestSupport`, which Sonar scans alongside the other source modules; tests and external dependencies remain outside the production report. `make sonar-scan` submits that report with the exact current commit as the previous-version baseline; the hosted workflow performs both steps for pull requests and `main`.
-
-## Project Status
-
-The container project is under active development. Its release versions are product versions, not semantic versions.
-
-The `container` CLI compatibility generally preserves backward compatibility within a major release (not breaking existing scripts), however, there may be the odd case where breaking compatibility may be necessary. **Note:** Features marked *experimental* (for example, the `k8s` subcommand) may change and do not guarantee backward compatibility.
-
-The `container-apiserver` XPC API compatibility preserves forward and backward compatibility within a major version.
-Other non-public XPC helpers do not guarantee CLI or API compatibility across different versions.
-
-The `container` application data provides forward compatibility only, guaranteed within one major version. Upgrading to a newer major version may require a specific upgrade path.
-
-Service registration queries wait directly for process completion while preserving
-installation ownership checks. See the [runtime performance changes](docs/PR-runtime-performance.md).
-
-Container create and start revalidate the selected logging driver against the current registry. Unrelated journald readiness is deferred until journald is selected; see the [selected-driver readiness change](docs/PR-selected-logging-readiness.md) for validation status.
+- [Install and get started](docs/INSTALL.md)
+- [Build from source](BUILDING.md)
+- [Command reference](docs/command-reference.md)
+- [Container family API docs](https://stephenlclarke.github.io/api/)
+- [License](LICENSE)

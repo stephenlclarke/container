@@ -1,0 +1,15 @@
+{
+  "releaseID": 488239450,
+  "assets": {
+    "builder.oci.tar": {
+      "id": 902204846,
+      "bytes": 115204096,
+      "sha256": "d7bfbaf121e040cb4e839a7f430eb0ed9d0a1302067bc992199e9dbcd2fef86f"
+    },
+    "container-builder-shim-current-image.json": {
+      "id": 902204845,
+      "bytes": 534,
+      "sha256": "ecce995e893b75ec0c814a974c2c75a3cfff1ab6c3a69a6eb8baa455fb6faa88"
+    }
+  }
+}

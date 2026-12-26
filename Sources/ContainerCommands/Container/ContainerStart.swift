@@ -22,23 +22,6 @@ import ContainerizationOS
 import Foundation
 import TerminalProgress
 
-protocol ContainerStartClient: Sendable {
-    func get(id: String) async throws -> ContainerSnapshot
-    func bootstrap(
-        id: String,
-        stdio: [FileHandle?],
-        dynamicEnv: [String: String],
-        closeStdinOnEOF: Bool
-    ) async throws -> any ClientProcess
-    func stopForFailedStart(id: String) async throws
-}
-
-extension ContainerClient: ContainerStartClient {
-    func stopForFailedStart(id: String) async throws {
-        try await stop(id: id)
-    }
-}
-
 extension Application {
     public struct ContainerStart: AsyncLoggableCommand {
         public init() {}
@@ -60,10 +43,6 @@ extension Application {
         var containerId: String
 
         public func run() async throws {
-            try await run(client: ContainerClient())
-        }
-
-        func run(client: any ContainerStartClient) async throws {
             var exitCode: Int32 = 127
 
             let progressConfig = try ProgressConfig(
@@ -76,7 +55,10 @@ extension Application {
             progress.start()
 
             let detach = !self.attach && !self.interactive
-            let container = try await client.get(id: containerId)
+            let client = ContainerClient()
+            // Cluster nodes are managed by `container cluster`, so starting one reports it as not found.
+            let filters = ContainerListFilters().withoutPlugins([ResourcePluginValues.cluster])
+            let container = try await client.findContainer(id: containerId, filters: filters)
 
             // Bootstrap and process start are both idempotent and don't fail the second time
             // around, however not doing an rpc is always faster :). The other bit is we don't
@@ -119,16 +101,7 @@ extension Application {
                     env["SSH_AUTH_SOCK"] = sshAuthSock
                 }
 
-                let process = try await client.bootstrap(
-                    id: container.id,
-                    stdio: io.stdio,
-                    dynamicEnv: env,
-                    closeStdinOnEOF: ContainerRun.closesStdinOnEOF(
-                        interactive: self.interactive,
-                        tty: container.configuration.initProcess.terminal,
-                        detach: detach
-                    )
-                )
+                let process = try await client.bootstrap(id: container.id, stdio: io.stdio, dynamicEnv: env)
                 progress.finish()
 
                 if detach {
@@ -140,7 +113,7 @@ extension Application {
 
                 exitCode = try await io.handleProcess(process: process, log: log)
             } catch {
-                try? await client.stopForFailedStart(id: container.id)
+                try? await client.stop(id: container.id)
 
                 if error is ContainerizationError {
                     throw error
