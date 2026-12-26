@@ -21,6 +21,7 @@ import Containerization
 import ContainerizationError
 import ContainerizationExtras
 import ContainerizationOCI
+import Darwin
 import Foundation
 import Logging
 import TerminalProgress
@@ -96,6 +97,15 @@ extension Builder {
         guard ManagedContainer.nameValid(builderContainerId) else {
             throw ContainerizationError(.invalidArgument, message: "container ID \(builderContainerId) is not a valid container ID")
         }
+        let dns = Utility.dnsConfiguration(
+            from: .init(
+                domain: dnsDomain,
+                nameservers: dnsNameservers,
+                options: dnsOptions,
+                searchDomains: dnsSearchDomains
+            ),
+            defaults: containerSystemConfig.container.dns
+        )
 
         await progressUpdate([
             .setDescription("Fetching BuildKit image"),
@@ -180,13 +190,7 @@ extension Builder {
             let sshChanged =
                 enableSSHForwarding
                 && existingSSHAuthSocketPath != targetSSHSocketLabelValue
-            let dnsChanged = Self.dnsOverridesChanged(
-                existingDNS: existingDNS,
-                dnsNameservers: dnsNameservers,
-                dnsDomain: dnsDomain,
-                dnsSearchDomains: dnsSearchDomains,
-                dnsOptions: dnsOptions
-            )
+            let dnsChanged = Self.dnsConfigurationChanged(existing: existingDNS, desired: dns)
 
             switch existingContainer.status {
             case .running:
@@ -233,9 +237,9 @@ extension Builder {
         let useRosetta = containerSystemConfig.build.rosetta
         let shimArguments = Self.shimArguments(
             useRosetta: useRosetta,
-            dnsDomain: dnsDomain,
-            dnsSearchDomains: dnsSearchDomains,
-            dnsOptions: dnsOptions
+            dnsDomain: dns.domain,
+            dnsSearchDomains: dns.searchDomains,
+            dnsOptions: dns.options
         )
 
         let image = try await ClientImage.fetch(
@@ -314,10 +318,10 @@ extension Builder {
             AttachmentConfiguration(network: defaultNetwork.id, options: AttachmentOptions(hostname: builderContainerId))
         ]
         config.dns = ContainerConfiguration.DNSConfiguration(
-            nameservers: dnsNameservers,
-            domain: dnsDomain,
-            searchDomains: dnsSearchDomains,
-            options: dnsOptions
+            nameservers: dns.nameservers,
+            domain: dns.domain,
+            searchDomains: dns.searchDomains,
+            options: dns.options
         )
 
         let kernel = try await {
@@ -355,6 +359,17 @@ extension Builder {
         )
         log.debug("starting BuildKit and BuildKit-shim")
     }
+    static func dnsConfigurationChanged(
+        existing: ContainerConfiguration.DNSConfiguration?,
+        desired: ContainerConfiguration.DNSConfiguration
+    ) -> Bool {
+        let existing = existing ?? .init()
+        return existing.nameservers != desired.nameservers
+            || existing.domain != desired.domain
+            || existing.searchDomains != desired.searchDomains
+            || existing.options != desired.options
+    }
+
 
     public static func shimArguments(
         useRosetta: Bool,

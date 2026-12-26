@@ -29,16 +29,16 @@ struct BuildAttestationCommandTests {
         }
         try Data("FROM scratch\n".utf8).write(to: directory.appendingPathComponent("Dockerfile"))
 
-        let command = try Application.BuildCommand.parse([
+        let command = try BuildOptions.parse([
             "--provenance", "mode=max",
             "--sbom", "true",
             "--tag", "example/app:latest",
             directory.path,
         ])
 
-        #expect(command.options.provenance == "mode=max")
-        #expect(command.options.sbom == "true")
-        #expect(command.options.contextDir == directory.path)
-        #expect(command.options.targetImageNames == ["example/app:latest"])
+        #expect(command.provenance == "mode=max")
+        #expect(command.sbom == "true")
+        #expect(command.contextDir == directory.path)
+        #expect(command.targetImageNames == ["example/app:latest"])
     }
 }

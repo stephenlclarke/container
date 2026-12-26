@@ -16,16 +16,57 @@
 
 import ArgumentParser
 import ContainerAPIClient
+import ContainerBuild
+import ContainerImagesServiceClient
 import ContainerLog
+import ContainerPersistence
+import ContainerPlugin
+import ContainerResource
 import Containerization
+import ContainerizationError
 import ContainerizationOCI
+import ContainerizationOS
 import Foundation
 import Logging
+import NIO
+import TerminalProgress
 
-/// Options shared by `container build` and plugins that wrap it.
+struct BuilderReadinessBackoff: Sendable {
+    private static let initialDelay: Duration = .milliseconds(50)
+    private static let maximumDelay: Duration = .seconds(1)
+
+    private var delay = Self.initialDelay
+
+    mutating func nextDelay() -> Duration {
+        let current = delay
+        delay = min(delay * 2, Self.maximumDelay)
+        return current
+    }
+}
+
+struct BuilderReadinessRecovery {
+    static func shouldRestart(
+        after readinessError: Error,
+        builderStatusError: Error?
+    ) -> Bool {
+        if let containerError = readinessError as? ContainerizationError,
+            containerError.code == .invalidState || containerError.code == .notFound
+        {
+            return true
+        }
+
+        if let containerError = builderStatusError as? ContainerizationError,
+            containerError.code == .notFound
+        {
+            return true
+        }
+
+        return false
+    }
+}
+
 public struct BuildOptions: ParsableArguments {
     public init() {}
-
     public enum ProgressType: String, ExpressibleByArgument {
         case auto
         case plain
@@ -37,7 +78,7 @@ public struct BuildOptions: ParsableArguments {
         case file(String)
     }
 
-    struct ParsedBuildContexts: Sendable {
+    public struct ParsedBuildContexts: Sendable {
         var sources: [String: String]
         var localPaths: [String: String]
     }
@@ -184,8 +225,8 @@ public struct BuildOptions: ParsableArguments {
         logger.logLevel = logOptions.debug ? .debug : .info
         return logger
     }
-
     public mutating func validate() throws {
+        // NOTE: Here we check the Dockerfile exists, and set `dockerfile` to point the valid Dockerfile path or stdin
         guard FileManager.default.fileExists(atPath: contextDir) else {
             throw ValidationError("context dir does not exist \(contextDir)")
         }
@@ -194,10 +235,10 @@ public struct BuildOptions: ParsableArguments {
                 throw ValidationError("invalid reference \(name)")
             }
         }
+        noCacheFilter = try Self.normalizedNoCacheFilters(noCacheFilter)
 
         if let filepath = file, filepath != "-" {
-            let fileURL = URL(fileURLWithPath: filepath, relativeTo: .currentDirectory())
-            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            guard FileManager.default.fileExists(atPath: URL(fileURLWithPath: filepath, relativeTo: .currentDirectory()).path) else {
                 throw ValidationError("file does not exist \(filepath)")
             }
         }

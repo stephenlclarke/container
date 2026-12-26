@@ -395,27 +395,6 @@ struct TestCLIMachineRuntimeSerial {
         }
     }
 
-    @Test func testRunCommandUlimitNofile() async throws {
-        try await ContainerFixture.with { f in
-            let name = "\(f.testID)-machine"
-            f.addCleanup { f.cleanupMachine(name) }
-            try f.doMachineCreate(name: name, image: machineImage)
-            try f.doMachineBoot(name: name)
-            try await f.waitForMachineStatus(name, status: "running")
-
-            let softLimit = "1024"
-            let hardLimit = "2048"
-            let output = try f.doMachineRun(
-                name: name,
-                root: true,
-                ulimits: ["nofile=\(softLimit):\(hardLimit)"],
-                command: ["ulimit", "-n"])
-            #expect(
-                output.trimmingCharacters(in: .whitespacesAndNewlines) == softLimit,
-                "run with --ulimit should apply the requested soft nofile limit")
-        }
-    }
-
     // MARK: - List tests
 
     @Test func testListRunningMachines() async throws {
@@ -451,9 +430,7 @@ struct TestCLIMachineRuntimeSerial {
             try await f.waitForMachineStatus(name, status: "running")
 
             let result = try f.runMachine(["ls", "-q"]).check()
-            let listedNames = result.output.split(whereSeparator: \.isNewline).map(String.init)
-            #expect(listedNames.contains(name))
-            #expect(!listedNames.contains("NAME"), "quiet mode should not print a header")
+            #expect(result.output.trimmingCharacters(in: .whitespacesAndNewlines) == name)
         }
     }
 
@@ -561,10 +538,9 @@ struct TestCLIMachineRuntimeSerial {
             try await f.waitForMachineStatus(name, status: "running")
 
             let username = NSUserName()
-            let sudoersFile = username.replacingOccurrences(of: ".", with: "_")
             let output = try f.doMachineRun(
                 name: name, root: true,
-                command: ["cat", "/etc/sudoers.d/\(sudoersFile)"]
+                command: ["cat", "/etc/sudoers.d/\(username)"]
             )
             .trimmingCharacters(in: .whitespacesAndNewlines)
             #expect(output == "\(username) ALL=(ALL) NOPASSWD:ALL")

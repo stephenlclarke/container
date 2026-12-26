@@ -18,7 +18,7 @@ import Foundation
 import Testing
 
 @testable import ContainerResource
-import ContainerizationOS
+@testable import ContainerizationOS
 
 struct RegistryResourceTests {
 

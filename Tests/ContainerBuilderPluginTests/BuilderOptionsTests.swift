@@ -18,7 +18,7 @@ import Testing
 
 @testable import container_builder
 
-struct BuilderOptionsTests {
+@Suite struct BuilderOptionsTests {
     @Test
     func builderCommandsParseNamedBuilderOptions() throws {
         let start = try BuilderStart.parse(["--builder", "remote"])

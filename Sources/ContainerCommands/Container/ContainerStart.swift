@@ -23,7 +23,7 @@ import Foundation
 import TerminalProgress
 
 protocol ContainerStartClient: Sendable {
-    func get(id: String) async throws -> ContainerSnapshot
+    func getForStart(id: String) async throws -> ContainerSnapshot
     func bootstrap(
         id: String,
         stdio: [FileHandle?],
@@ -34,6 +34,11 @@ protocol ContainerStartClient: Sendable {
 }
 
 extension ContainerClient: ContainerStartClient {
+    func getForStart(id: String) async throws -> ContainerSnapshot {
+        let filters = ContainerListFilters().withoutPlugins([ResourcePluginValues.cluster])
+        return try await findContainer(id: id, filters: filters)
+    }
+
     func stopForFailedStart(id: String) async throws {
         try await stop(id: id)
     }
@@ -76,7 +81,7 @@ extension Application {
             progress.start()
 
             let detach = !self.attach && !self.interactive
-            let container = try await client.get(id: containerId)
+            let container = try await client.getForStart(id: containerId)
 
             // Bootstrap and process start are both idempotent and don't fail the second time
             // around, however not doing an rpc is always faster :). The other bit is we don't

@@ -308,7 +308,7 @@ public struct ServiceManager {
             .map { String($0[2]) }
     }
 
-    /// Check if a service has been registered or not.
+    /// Check a service label in the current domain, or a qualified launchd target.
     public static func isRegistered(fullServiceLabel label: String) throws -> Bool {
         try isRegistered(fullServiceLabel: label, runner: runLaunchctlCommand)
     }

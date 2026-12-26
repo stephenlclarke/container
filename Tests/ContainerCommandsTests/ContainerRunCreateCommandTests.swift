@@ -619,7 +619,7 @@ private actor RecordingStartClient: ContainerStartClient {
     private(set) var observation: Observation?
     private(set) var stopCount = 0
 
-    func get(id: String) async throws -> ContainerSnapshot {
+    func getForStart(id: String) async throws -> ContainerSnapshot {
         let image = ImageDescription(
             reference: "docker.io/library/alpine:latest",
             descriptor: .init(

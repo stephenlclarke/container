@@ -21,6 +21,7 @@ import ContainerizationError
 import ContainerizationExtras
 import ContainerizationOCI
 import ContainerizationOS
+import DNSServer
 import Foundation
 import SystemPackage
 
@@ -229,6 +230,34 @@ public struct Parser {
         try .init(from: platform)
     }
 
+    /// Validates a requested CPU count against the limits for creating a container.
+    ///
+    /// - Throws: `.invalidArgument` if `cpus` is less than 1 or more than the host's core count.
+    public static func cpus(_ cpus: Int64) throws -> Int {
+        try ContainerConfiguration.Resources.validate(cpus: cpus)
+        return Int(cpus)
+    }
+
+    public static func fractionalCPUs(_ cpus: Double) throws -> Int {
+        guard cpus.isFinite, cpus > 0, cpus <= Double(ContainerConfiguration.Resources.maximumCPUs) else {
+            throw ContainerizationError(.invalidArgument, message: "cpus must be positive and no more than the host core count")
+        }
+        return Int(cpus.rounded(.up))
+    }
+
+    /// Parses a memory size such as `8g` and validates it against the limits for creating a container.
+    ///
+    /// - Throws: `.invalidArgument` if `memory` can't be parsed, is out of range, or is below the minimum.
+    public static func memoryInBytes(_ memory: String) throws -> UInt64 {
+        let value = try Measurement.parse(parsing: memory).converted(to: .bytes).value
+        guard value.isFinite, value >= 0, value < Double(UInt64.max) else {
+            throw ContainerizationError(.invalidArgument, message: "memory '\(memory)' is out of range")
+        }
+        let bytes = UInt64(value)
+        try ContainerConfiguration.Resources.validate(memoryInBytes: bytes)
+        return bytes
+    }
+
     public static func resources(
         cpus: Double?,
         memory: String?,
@@ -276,8 +305,8 @@ public struct Parser {
                 let vmCPUs = cpus.rounded(.up)
                 guard
                     quota >= 1,
-                    quota <= Double(Int64.max),
-                    vmCPUs <= Double(Int.max)
+                    quota < Double(Int64.max),
+                    vmCPUs < Double(Int.max)
                 else {
                     throw ContainerizationError(
                         .invalidArgument,
@@ -312,7 +341,7 @@ public struct Parser {
         resource.cpuSet = try Parser.cpuSet(cpuSet)
 
         if let memory {
-            resource.memoryInBytes = try Parser.memoryStringAsBytes(memory)
+            resource.memoryInBytes = try Parser.memoryInBytes(memory)
         }
 
         resource.adaptiveMemoryReclamation = try adaptiveMemoryReclamation(
@@ -2405,11 +2434,11 @@ public struct Parser {
 
             switch key {
             case "alias":
-                guard let alias = try hostname(value, option: "network alias") else {
-                    throw ContainerizationError(
-                        .invalidArgument,
-                        message: "network alias value cannot be empty"
-                    )
+                let alias: String
+                do {
+                    alias = try DNSMatchRule(value).description
+                } catch {
+                    throw ContainerizationError(.invalidArgument, message: "invalid alias '\(value)': \(error)")
                 }
                 if !aliases.contains(alias) {
                     aliases.append(alias)

@@ -34,11 +34,11 @@ struct BuilderDelete: AsyncParsableCommand {
     @Flag(name: .shortAndLong, help: "Delete the builder even if it is running")
     var force = false
 
-    @Option(name: .long, help: ArgumentHelp("Set builder to use", valueName: "name"))
-    var builder: String?
-
     @OptionGroup
     public var logOptions: Flags.Logging
+
+    @Option(name: .long, help: ArgumentHelp("Set builder to use", valueName: "name"))
+    var builder: String?
 
     public init() {}
 

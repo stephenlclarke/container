@@ -70,7 +70,7 @@ extension Application {
                 engineRunning
                 ? "running"
                 : (engineRegistered ? "not running" : "unregistered")
-            let isRegistered = (try? ServiceManager.isRegistered(fullServiceLabel: "\(servicePrefix)apiserver")) ?? true
+            let isRegistered = try ServiceManager.isRegistered(fullServiceLabel: "\(servicePrefix)apiserver")
             if !isRegistered {
                 try Output.render(
                     payload: StatusPayload(
@@ -160,7 +160,7 @@ extension Application {
             var containersTotal: Int? = nil
             var containersRunning: Int? = nil
             let containerClient = ContainerClient()
-            if let all = try? await containerClient.list(filters: ContainerListFilters.all.withoutMachines()) {
+            if let all = try? await containerClient.list(filters: ContainerListFilters.all.withoutPlugins([ResourcePluginValues.machine, ResourcePluginValues.cluster])) {
                 containersTotal = all.count
                 containersRunning = all.filter { $0.status == .running }.count
             }

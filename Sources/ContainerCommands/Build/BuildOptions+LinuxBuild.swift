@@ -465,37 +465,3 @@ extension BuildOptions {
         return nil
     }
 }
-
-struct BuilderReadinessBackoff: Sendable {
-    private static let initialDelay: Duration = .milliseconds(50)
-    private static let maximumDelay: Duration = .seconds(1)
-
-    private var delay = Self.initialDelay
-
-    mutating func nextDelay() -> Duration {
-        let current = delay
-        delay = min(delay * 2, Self.maximumDelay)
-        return current
-    }
-}
-
-struct BuilderReadinessRecovery {
-    static func shouldRestart(
-        after readinessError: Error,
-        builderStatusError: Error?
-    ) -> Bool {
-        if let containerError = readinessError as? ContainerizationError,
-            containerError.code == .invalidState || containerError.code == .notFound
-        {
-            return true
-        }
-
-        if let containerError = builderStatusError as? ContainerizationError,
-            containerError.code == .notFound
-        {
-            return true
-        }
-
-        return false
-    }
-}

@@ -3,11 +3,12 @@
 To build the `container` project, you need:
 
 - Mac with Apple silicon
-- macOS 15 minimum, macOS 26 recommended
-- Xcode 26, set as the [active developer directory](https://developer.apple.com/library/archive/technotes/tn2339/_index.html#//apple_ref/doc/uid/DTS40014588-CH1-HOW_DO_I_SELECT_THE_DEFAULT_VERSION_OF_XCODE_TO_USE_FOR_MY_COMMAND_LINE_TOOLS_)
+- macOS 26 or later
+- Xcode 26.4 or later, set as the [active developer directory](https://developer.apple.com/library/archive/technotes/tn2339/_index.html#//apple_ref/doc/uid/DTS40014588-CH1-HOW_DO_I_SELECT_THE_DEFAULT_VERSION_OF_XCODE_TO_USE_FOR_MY_COMMAND_LINE_TOOLS_)
+- A running `container` installation, to build the `cluster-shim` Linux binary in a container. Builds leave `cluster-shim` out with a warning when `container` is not running, and clusters from those builds cannot use `--shared-image-store`. To use a prebuilt binary instead, set `CLUSTER_SHIM_BINARY` to its path.
 
 > [!IMPORTANT]
-> There is a bug in the `vmnet` framework on macOS 26 that causes network creation to fail if the `container` helper applications are located under your `Documents` or `Desktop` directories. If you use `make install`, you can simply run the `container` binary in `/usr/local`. If you prefer to use the binaries that `make all` creates in your project `bin` and `libexec` directories, locate your project elsewhere, such as `~/projects/container`, until this issue is resolved.
+> In macOS 26 or later, network creation may fail if the `container` helper applications are located under your `Documents` or `Desktop` directories. If you use `make install`, you can simply run the `container` binary in `/usr/local`. If you prefer to use the binaries that `make all` creates in your project `bin` and `libexec` directories, locate your project elsewhere, such as `~/projects/container`.
 
 ## Compile and test
 
@@ -15,15 +16,6 @@ Build `container` and the background services from source, then run the unit and
 
 ```bash
 make verify
-```
-
-Integration tests run one VM-backed CLI test at a time by default. This avoids
-local API-server launch saturation on high-core-count Macs. Set
-`PARALLEL_WIDTH` explicitly only when the target environment has been validated
-at a different concurrency level:
-
-```bash
-make APP_ROOT=test-data PARALLEL_WIDTH=2 integration
 ```
 
 This is the quickest way to verify your toolchain after cloning. `make verify` runs the `all`, `test`, and `integration` targets. The integration suite boots virtual machines and downloads a kernel and images, so the first run takes a while.
@@ -40,7 +32,8 @@ This is the quickest way to verify your toolchain after cloning. `make verify` r
 | `make test` | Runs the unit tests. |
 | `make integration` | Runs the CLI and integration test suites. These start the `container` services, create containers, and boot virtual machines. |
 | `make install` | Builds an installer package and installs it to `/usr/local`. |
-| `make clean` | Runs `cleantest`, then `cleanbuild`. |
+| `make clean` | Runs `cleanclustershim`, `cleantest`, then `cleanbuild`. |
+| `make cleanclustershim` | Removes the cluster-shim binary, build image, and build volume. |
 | `make cleanbuild` | Removes `bin/`, `libexec/`, generated docs, and coverage output. |
 | `make cleantest` | Stops the `container` services and removes the `APP_ROOT` and `SCRATCH_ROOT` directories. |
 
@@ -74,7 +67,7 @@ make test
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `PRESERVE_KERNELS` | `true` for integration | Set to `true` to keep the `kernels` directory when the run clears `APP_ROOT`, so repeated runs do not download the kernel again. |
+| `PRESERVE_KERNELS` | `false` | Set to `true` to keep the `kernels` directory when the run clears `APP_ROOT`, so repeated runs do not download the kernel again. |
 | `LOG_ROOT` | unset | Passes `--log-root` to the services, and writes swift-testing event streams to the given path. |
 
 A typical iteration on the integration tests:
@@ -84,6 +77,29 @@ make PRESERVE_KERNELS=true LOG_ROOT=.test-data/logs integration
 ```
 
 ### Build installer package
+
+Run `make installer-pkg` to build the package without installing it.
+If a TLS inspection proxy causes `go mod download` to fail in the Linux
+logging-service builds, point `CONTAINER_GO_BUILD_CA_BUNDLE` at a trusted
+PEM CA bundle that includes the proxy's CA:
+
+```bash
+CONTAINER_GO_BUILD_CA_BUNDLE=/path/to/trusted-ca-bundle.pem make installer-pkg
+```
+
+The bundle is mounted only for module downloads. It is not copied into
+either service image or the installer. TLS and Go checksum verification
+remain enabled.
+
+
+Integration tests run one VM-backed CLI test at a time by default. This avoids
+local API-server launch saturation on high-core-count Macs. Set
+`PARALLEL_WIDTH` explicitly only when the target environment has been validated
+at a different concurrency level:
+
+```bash
+make APP_ROOT=test-data PARALLEL_WIDTH=2 integration
+```
 
 Copy the binaries to `/usr/local/bin` and `/usr/local/libexec` (requires entering an administrator password):
 
@@ -98,9 +114,13 @@ BUILD_CONFIGURATION=release make verify
 BUILD_CONFIGURATION=release make install
 ```
 
+Release builds strip local symbols from the installed binaries and leave out `-enable-testing`, which keeps the installer package smaller. The goals that build or run tests still enable testing, so `BUILD_CONFIGURATION=release make verify` works as above. To change this, set `STRIP_BINARIES=false` to keep the symbols, `STRIP_OPTS=` to use a plain `strip`, or `ENABLE_TESTING=true` to build a testable release.
+
+Use `make dsym` after building to archive the debug symbols for every installed executable in `bin/<configuration>/bundle/container-dSYM.zip`. Keep this archive with each release, because the stripped binaries rely on it to symbolicate crash reports. The target generates a dSYM when the build did not produce one, and fails if a dSYM does not match its binary.
+
 ### Clean up
 
-Stop the services, remove the build outputs, and delete the test directories:
+Remove the cluster-shim build files, stop the services, remove the build outputs, and delete the test directories:
 
 ```bash
 make clean
@@ -169,7 +189,7 @@ To make changes to `container` that require changes to the Containerization proj
 6. Build `container`.
 
     ```bash
-    make APP_ROOT= clean all
+    make clean all
     ```
 
 7. Restart the `container` services.
@@ -202,6 +222,17 @@ To revert to using the Containerization dependency from your `Package.swift`:
     bin/container system stop
     bin/container system start
     ```
+
+## Verify the released builder
+
+When updating the default builder, pin the release and asset IDs, sizes and
+SHA-256 values in `assets/builder-release.lock.json` alongside the source and
+image pins. The **Released builder input** check downloads the published archive
+on a GitHub-hosted Linux ARM64 runner. It checks the registry index digest,
+loads the ARM64 image from the archive, and runs the shim's version command
+without network access. It does not build an image or start the builder VM.
+The retained result identifies the exact bytes tested; it is not a native build
+or VM qualification result.
 
 ## Develop using a local copy of container-builder-shim
 
@@ -249,6 +280,7 @@ Attach debugger to the XPC helpers using their launchd service labels:
    % launchctl list | grep container
    27068   0       com.apple.container.container-network-vmnet.default
    27072   0       com.apple.container.container-core-images
+   27073   0       com.apple.container.container-core-clusters
    26980   0       com.apple.container.apiserver
    27331   0       com.apple.container.container-runtime-linux.test
    ```

@@ -195,7 +195,7 @@ struct BuildCommandTests {
         }
         try Data("FROM scratch\n".utf8).write(to: directory.appendingPathComponent("Dockerfile"))
 
-        let command = try Application.BuildCommand.parse([
+        let command = try BuildOptions.parse([
             "--check",
             "--builder", "remote",
             "--build-context", "shared=./shared",
@@ -214,19 +214,19 @@ struct BuildCommandTests {
             directory.path,
         ])
 
-        #expect(command.options.check)
-        #expect(command.options.builder == "remote")
-        #expect(command.options.buildContext == ["shared=./shared", "base=docker-image://example/base:latest"])
-        #expect(command.options.allow == ["network.host"])
-        #expect(command.options.addHost == ["build.local=127.0.0.1"])
-        #expect(command.options.network == "host")
-        #expect(command.options.privileged)
-        #expect(command.options.shmSize == "67108864")
-        #expect(command.options.ulimit == ["nofile=1024:2048"])
-        #expect(command.options.noCacheFilter == ["base", "compile", "final"])
-        #expect(command.options.ssh == ["default", "git=/tmp/agent.sock"])
-        #expect(command.options.contextDir == directory.path)
-        #expect(command.options.targetImageNames == ["example/app:latest"])
+        #expect(command.check)
+        #expect(command.builder == "remote")
+        #expect(command.buildContext == ["shared=./shared", "base=docker-image://example/base:latest"])
+        #expect(command.allow == ["network.host"])
+        #expect(command.addHost == ["build.local=127.0.0.1"])
+        #expect(command.network == "host")
+        #expect(command.privileged)
+        #expect(command.shmSize == "67108864")
+        #expect(command.ulimit == ["nofile=1024:2048"])
+        #expect(command.noCacheFilter == ["base", "compile", "final"])
+        #expect(command.ssh == ["default", "git=/tmp/agent.sock"])
+        #expect(command.contextDir == directory.path)
+        #expect(command.targetImageNames == ["example/app:latest"])
     }
 
     @Test

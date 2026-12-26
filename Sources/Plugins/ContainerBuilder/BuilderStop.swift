@@ -30,11 +30,11 @@ struct BuilderStop: AsyncParsableCommand {
         return config
     }
 
-    @Option(name: .long, help: ArgumentHelp("Set builder to use", valueName: "name"))
-    var builder: String?
-
     @OptionGroup
     public var logOptions: Flags.Logging
+
+    @Option(name: .long, help: ArgumentHelp("Set builder to use", valueName: "name"))
+    var builder: String?
 
     public init() {}
 
