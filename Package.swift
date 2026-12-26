@@ -66,7 +66,7 @@ let builderShimVersion = ProcessInfo.processInfo.environment["BUILDER_SHIM_VERSI
 let builderShimDigest = ProcessInfo.processInfo.environment["BUILDER_SHIM_DIGEST"] ?? "sha256:725db2afe346879631dd89b26ea7f23347145c9e0afc9dcc843bbaee8b29e341"
 let scVersion = "0.54.0"
 let containerEngineAPIVersion = Version(0, 3, 5)
-let containerizationRevision = "cc3d221dd997632130d3de5f2531d23f855d7ad3"
+let containerizationRevision = "fef89161d37287d4bd7f9e62bd317b96455b81c1"
 let containerEngineAPIRevision = "8acc11ae2e81fa5adf60bfa1312c905e2fae8e08"
 let scSource =
     ProcessInfo.processInfo.environment["CONTAINERIZATION_SOURCE"]
