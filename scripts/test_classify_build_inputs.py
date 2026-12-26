@@ -32,7 +32,7 @@ SPEC.loader.exec_module(classifier)
 class ClassifyBuildInputsTests(unittest.TestCase):
     def test_documentation_only_change_skips_build_and_protobuf(self) -> None:
         self.assertEqual(
-            classifier.classify(["README.md", "docs/build/recovery.md"]),
+            classifier.classify(["README.md", "docs/build/recovery.md", ".github/workflows/docs.yml"]),
             (False, False),
         )
 

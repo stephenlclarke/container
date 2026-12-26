@@ -56,7 +56,8 @@ struct ContainerBootstrapConcurrencyTests {
             #expect(held.maximumActive == 2)
 
             await releaseGate.release()
-            try await group.waitForAll()
+            // Drain each child and propagate errors without the Xcode 27.3 waitForAll crash.
+            for try await _ in group {}
         }
 
         let completed = await probe.snapshot

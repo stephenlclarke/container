@@ -251,6 +251,7 @@ INTEGRATION_SCRATCH_ROOT="${TEST_ROOT}/integration-scratch"
 INTEGRATION_DRY_RUN="$(
     make -n \
         MAKE=true \
+        CLUSTER_SHIM_BINARY="${TEST_ROOT}/cluster-shim" \
         SCRATCH_ROOT="${INTEGRATION_SCRATCH_ROOT}" \
         integration
 )"

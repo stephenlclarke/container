@@ -36,7 +36,7 @@ SWIFT_TEST_FLAGS ?= --no-parallel
 # only those goals compile instrumented binaries.
 COVERAGE_FLAG ?=
 CONTAINER_SERVICE_WORKLOADS_PREBUILT ?= false
-export RELEASE_VERSION ?= $(shell git describe --tags --always)
+export RELEASE_VERSION ?= $(shell git describe --match '[0-9]*' --tags --always)
 export GIT_COMMIT := $(shell git rev-parse HEAD)
 export CONTAINERIZATION_SOURCE ?= $(shell python3 -c 'import json; pin=next((p for p in json.load(open("Package.resolved"))["pins"] if p["identity"] == "containerization"), {}); location=pin.get("location", "https://github.com/stephenlclarke/containerization.git"); print(location.removeprefix("https://github.com/").removesuffix(".git"))')
 export CONTAINERIZATION_REF ?= $(shell python3 -c 'import json; pin=next((p for p in json.load(open("Package.resolved"))["pins"] if p["identity"] == "containerization"), {}); state=pin.get("state", {}); print(state.get("revision") or state.get("branch") or "main")')
@@ -183,6 +183,10 @@ test-semantic-helper:
 
 .PHONY: verify-semantic-helper
 verify-semantic-helper: semantic-helper
+	@"$(MAKE)" verify-helper-only
+
+.PHONY: verify-helper-only
+verify-helper-only:
 	@$(PYTHON3) $(SEMANTIC_HELPER_BUILD_TOOL) verify \
 		--binary "$(SEMANTIC_HELPER_BINARY)" \
 		--manifest "$(SEMANTIC_HELPER_MANIFEST)"
@@ -270,13 +274,51 @@ ifeq ($(strip $(CLUSTER_SHIM_BINARY)),)
 	fi
 endif
 
+# CI restores immutable inputs before compiling. Keep test instrumentation
+# in a distinct scratch tree, and never compile during signing.
+SDK_KEY = $(shell shasum -a 256 Tools/StaticSDK/sdk.lock.json | cut -c1-20)
+SDK_ROOT ?= $(ROOT_DIR)/.build/static-sdk
+SDK_WORK = $(SDK_ROOT)/$(SDK_KEY)
+TESTED_DIR ?= $(ROOT_DIR)/.build/tested
+PRODUCT_CHECK = $(PYTHON3) -B Tools/StaticSDK/products.py
+CHECK_SIGNED = $(if $(filter true,$(CHECK_TESTED)),@$(PRODUCT_CHECK) compare "$(BUILD_BIN_DIR)" $(DEBUG_SYMBOL_PRODUCTS) --stage "$(STAGING_DIR)")
+RELEASE_SETTINGS = BUILD_CONFIGURATION=release PREBUILT_HELPER=true ENABLE_TESTING=true
+SDK_OPTIONS = SWIFT_CONFIGURATION_EXTRA="--package-path $(SDK_WORK)"
+
+.PHONY: restore-sdk test-release check-tested static-coverage
+restore-sdk:
+	@$(PYTHON3) -B Tools/StaticSDK/sdk.py $(if $(CI_INPUT_CACHE),--cache "$(CI_INPUT_CACHE)") --work "$(SDK_WORK)"
+	@$(PYTHON3) -B Tools/StaticSDK/components.py $(if $(CI_INPUT_CACHE),--cache "$(CI_INPUT_CACHE)") semantic-helper
+
+test-release:
+	@"$(MAKE)" $(RELEASE_SETTINGS) $(SDK_OPTIONS) build-tests
+	@$(PRODUCT_CHECK) snapshot "$(TESTED_DIR)" $(DEBUG_SYMBOL_PRODUCTS) --source "$(SDK_WORK)/.build/release"
+	@"$(MAKE)" $(RELEASE_SETTINGS) $(SDK_OPTIONS) test-built
+	@$(PRODUCT_CHECK) check "$(TESTED_DIR)" $(DEBUG_SYMBOL_PRODUCTS)
+	@for product in $(DEBUG_SYMBOL_PRODUCTS); do cmp "$(TESTED_DIR)/$$product" "$(SDK_WORK)/.build/release/$$product" || exit 1; done
+	@cmp "$(TESTED_DIR)/container-semantic-helper" "$(SEMANTIC_HELPER_BINARY)"
+
+check-tested:
+	@$(PRODUCT_CHECK) check "$(TESTED_DIR)" $(DEBUG_SYMBOL_PRODUCTS)
+	@cmp "$(TESTED_DIR)/container-semantic-helper" "$(SEMANTIC_HELPER_BINARY)"
+
+.PHONY: release-symbols
+release-symbols:
+	@"$(MAKE)" BUILD_CONFIGURATION=release BUILD_BIN_DIR="$(SDK_WORK)/.build/release" dsym
+
+static-coverage:
+	@CONTAINER_UNIT_COVERAGE=1 "$(MAKE)" BUILD_CONFIGURATION=debug PREBUILT_HELPER=true \
+		BUILD_BIN_DIR="$(SDK_WORK)/.build/debug" SWIFT_CONFIGURATION_EXTRA="--package-path $(SDK_WORK)" \
+		COV_PATH_EQUIVALENCE="-path-equivalence=$(SDK_WORK),$(ROOT_DIR)" coverage-sonar
+	@grep -q '<file path="Sources/' coverage.xml
+
 .PHONY: build-tests
 # Shared build stage for every test target: builds the test bundle (and the
 # product binaries) once so the test targets can run with --skip-build. This is
 # a distinct target from `build` so `make all test` builds products and tests as
 # two separate steps rather than colliding on a single once-built target.
 # COVERAGE_FLAG instruments the binaries when set by the coverage-* targets.
-build-tests: test-semantic-helper
+build-tests: $(if $(filter true,$(PREBUILT_HELPER)),verify-helper-only,test-semantic-helper)
 	@echo Building container binaries and tests...
 	@$(SWIFT) --version
 	@$(SWIFT_BUILD) --build-tests $(COVERAGE_FLAG)
@@ -320,7 +362,7 @@ install: installer-pkg
 		$(SUDO) installer -pkg $(PKG_PATH) -target / ; \
 	fi
 
-$(STAGING_DIR): semantic-helper journald-service gelf-service
+$(STAGING_DIR): $(if $(filter true,$(PREBUILT_HELPER)),verify-helper-only,semantic-helper) journald-service gelf-service
 	@echo Installing container binaries from "$(BUILD_BIN_DIR)" into "$(STAGING_DIR)"...
 	@rm -rf "$(STAGING_DIR)"
 	@mkdir -p "$(join $(STAGING_DIR), bin)"
@@ -420,6 +462,7 @@ installer-pkg: $(STAGING_DIR)
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/build/bin/build)"
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/builder/bin/builder)"
 
+	$(CHECK_SIGNED)
 	@echo Creating application installer
 	@pkgbuild --root "$(STAGING_DIR)" --identifier com.apple.container-installer --install-location /usr/local --version ${RELEASE_VERSION} $(PKG_PATH)
 	@rm -rf "$(STAGING_DIR)"
@@ -428,7 +471,9 @@ installer-pkg: $(STAGING_DIR)
 package: homebrew-package
 
 .PHONY: homebrew-package
-homebrew-package: build $(STAGING_DIR)
+homebrew-package: build
+.PHONY: package-tested
+homebrew-package package-tested: $(STAGING_DIR)
 	@echo Signing container binaries for Homebrew archive...
 	@codesign $(CODESIGN_OPTS) --identifier com.apple.container.cli "$(join $(STAGING_DIR), bin/container)"
 	@codesign $(CODESIGN_OPTS) --identifier com.apple.container.apiserver "$(join $(STAGING_DIR), bin/container-apiserver)"
@@ -455,12 +500,12 @@ homebrew-package: build $(STAGING_DIR)
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/container-core-clusters/bin/container-core-clusters)"
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/build/bin/build)"
 	@codesign $(CODESIGN_OPTS) --prefix=com.apple.container. "$(join $(STAGING_DIR), libexec/container/plugins/builder/bin/builder)"
+	$(CHECK_SIGNED)
 	@install scripts/ensure-container-stopped.sh "$(join $(STAGING_DIR), libexec/ensure-container-stopped.sh)"
 	@mkdir -p "$(dir $(HOMEBREW_ARCHIVE))"
-	@tar -czf "$(HOMEBREW_ARCHIVE)" -C "$(STAGING_DIR)" .
+	@COPYFILE_DISABLE=1 tar -czf "$(HOMEBREW_ARCHIVE)" -C "$(STAGING_DIR)" .
 	@scripts/write-sha256-sidecar.sh "$(HOMEBREW_ARCHIVE)"
 	@rm -rf "$(STAGING_DIR)"
-
 .PHONY: dsym
 dsym:
 	@echo Preparing debug symbols...
@@ -486,7 +531,9 @@ test-install-init:
 test-verify-developer-id-archive:
 	@Tests/ScriptTests/TestVerifyDeveloperIDArchive.sh
 
-test: build-tests test-build-artifact-directory test-debug-symbol-packaging test-homebrew-archive-checksum test-install-init test-verify-developer-id-archive
+.PHONY: test-built
+test: build-tests
+test test-built: test-build-artifact-directory test-debug-symbol-packaging test-homebrew-archive-checksum test-install-init test-verify-developer-id-archive
 	@$(SWIFT) test --skip-build -c $(BUILD_CONFIGURATION) $(SWIFT_CONFIGURATION) $(SWIFT_TEST_FLAGS) --skip TestCLI --skip IntegrationTests $(if $(strip $(FILTER)),--filter '$(strip $(FILTER))')
 
 .PHONY: install-kernel
@@ -499,7 +546,7 @@ install-kernel: container
 
 # Coverage report generation helpers
 # Directory that swift test spits out raw coverage data
-COV_DATA_DIR = $(shell $(SWIFT) test --show-coverage-path | xargs dirname)
+COV_DATA_DIR = $(shell $(SWIFT) test $(SWIFT_CONFIGURATION_EXTRA) --show-coverage-path | xargs dirname)
 COV_REPORT_FILE = $(ROOT_DIR)/code-coverage-report
 COVERAGE_OUTPUT_DIR := $(ROOT_DIR)/coverage-reports
 # SwiftPM through Xcode 26 emits one aggregate test bundle. Xcode 27 emits one
@@ -511,7 +558,7 @@ TEST_BINARIES = $(shell \
 	if [ -x "$(BUILD_BIN_DIR)/containerPackageTests.xctest/Contents/MacOS/containerPackageTests" ]; then \
 		printf '%s\n' "$(BUILD_BIN_DIR)/containerPackageTests.xctest/Contents/MacOS/containerPackageTests"; \
 	else \
-		find "$(BUILD_BIN_DIR)" -type f -path '*/*.xctest/Contents/MacOS/*Tests' \
+		find -H "$(BUILD_BIN_DIR)" -type f -path '*/*.xctest/Contents/MacOS/*Tests' \
 			! -path '*/IntegrationTests.xctest/Contents/MacOS/IntegrationTests' -perm -111 2>/dev/null | sort; \
 	fi)
 TEST_BINARY = $(firstword $(TEST_BINARIES))
@@ -520,13 +567,13 @@ TEST_OBJECT_FLAGS = $(patsubst %,-object %,$(wordlist 2,999,$(TEST_BINARIES)))
 # while integration and combined reports must map its profile counters back to
 # the production modules statically linked into that executable.
 INTEGRATION_TEST_BINARY = $(shell \
-	find "$(BUILD_BIN_DIR)" -type f \
+	find -H "$(BUILD_BIN_DIR)" -type f \
 		-path '*/IntegrationTests.xctest/Contents/MacOS/IntegrationTests' \
 		-perm -111 2>/dev/null | sort | head -n 1)
 INTEGRATION_TEST_OBJECT_FLAGS = $(if $(INTEGRATION_TEST_BINARY),-object $(INTEGRATION_TEST_BINARY))
 # All product binaries that may be instrumented for coverage.
 # Used as additional -object args to llvm-cov for all reports.
-COV_BINARIES := \
+COV_BINARIES = \
 	$(BUILD_BIN_DIR)/container \
 	$(BUILD_BIN_DIR)/container-apiserver \
 	$(BUILD_BIN_DIR)/container-engine \
@@ -537,7 +584,7 @@ COV_BINARIES := \
 	$(BUILD_BIN_DIR)/machine-apiserver \
 	$(BUILD_BIN_DIR)/container-build \
 	$(BUILD_BIN_DIR)/container-builder
-COV_OBJECT_FLAGS := $(patsubst %,-object %,$(COV_BINARIES))
+COV_OBJECT_FLAGS = $(patsubst %,-object %,$(COV_BINARIES))
 # Set of files we do not want to get caught in the coverage generation
 LLVM_COV_IGNORE := \
 	--ignore-filename-regex=".build/" \
@@ -719,7 +766,7 @@ coverage: coverage-unit coverage-integration
 
 .PHONY: coverage-sonar
 coverage-sonar: coverage-unit
-	@xcrun llvm-cov export --compilation-dir=`pwd` --format=lcov \
+	@xcrun llvm-cov export --compilation-dir=`pwd` $(COV_PATH_EQUIVALENCE) --format=lcov \
 		-instr-profile=$(COVERAGE_OUTPUT_DIR)/unit/default.profdata \
 		$(LLVM_COV_IGNORE) \
 		$(TEST_BINARY) $(TEST_OBJECT_FLAGS) > $(COVERAGE_OUTPUT_DIR)/unit/coverage.lcov
@@ -745,7 +792,9 @@ coverage-unit: build-tests
 	@$(SWIFT) test --skip-build --enable-code-coverage -c $(BUILD_CONFIGURATION) $(SWIFT_CONFIGURATION) $(SWIFT_TEST_FLAGS) --skip TestCLI --skip IntegrationTests
 	@echo Merging unit coverage profdata...
 	@xcrun llvm-profdata merge -sparse $(COV_DATA_DIR)/*.profraw -o $(COVERAGE_OUTPUT_DIR)/unit/default.profdata
+ifneq ($(CONTAINER_UNIT_COVERAGE),1)
 	$(call GENERATE_COV_REPORTS,$(COVERAGE_OUTPUT_DIR)/unit/default.profdata,unit,$(COV_OBJECT_FLAGS))
+endif
 
 .PHONY: fmt
 fmt: swift-fmt update-licenses

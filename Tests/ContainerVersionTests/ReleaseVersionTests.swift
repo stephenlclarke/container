@@ -107,7 +107,7 @@ struct ReleaseVersionTests {
     }
 
     private static func expectedEngineAPIVersion() throws -> String {
-        let data = try Data(contentsOf: URL(fileURLWithPath: "Package.resolved"))
+        let data = try Data(contentsOf: URL(fileURLWithPath: "Tests").resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("Package.resolved"))
         let object = try #require(
             try JSONSerialization.jsonObject(with: data) as? [String: Any]
         )

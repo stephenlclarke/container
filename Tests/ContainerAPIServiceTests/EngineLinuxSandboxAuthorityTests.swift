@@ -51,7 +51,8 @@ struct EngineLinuxSandboxAuthorityTests {
                     )
                 }
             }
-            try await group.waitForAll()
+            // Drain each child and propagate errors without the Xcode 27.3 waitForAll crash.
+            for try await _ in group {}
         }
 
         #expect(await launcher.launchCount == 1)

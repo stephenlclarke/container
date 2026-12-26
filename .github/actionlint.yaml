@@ -2,3 +2,5 @@ self-hosted-runner:
   labels:
     - tahoe
     - ARM64
+    - xcode-27
+    - container-only
