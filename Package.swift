@@ -660,7 +660,7 @@ let package = Package(
             dependencies: [
                 .product(name: "ContainerizationExtras", package: "containerization"),
                 "ContainerNetworkVmnetServer",
-                "ContainerResource"
+                "ContainerResource",
             ]
         ),
         .target(
@@ -1077,7 +1077,7 @@ let package = Package(
                 .product(name: "ContainerizationOCI", package: "containerization"),
                 "ContainerPersistence",
                 "ContainerResource",
-                "MachineAPIClient"
+                "MachineAPIClient",
             ]
         ),
         .testTarget(name: "ContainerBuilderPluginTests", dependencies: ["container-builder"]),
