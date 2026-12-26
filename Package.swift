@@ -66,8 +66,8 @@ let builderShimVersion = ProcessInfo.processInfo.environment["BUILDER_SHIM_VERSI
 let builderShimDigest = ProcessInfo.processInfo.environment["BUILDER_SHIM_DIGEST"] ?? "sha256:725db2afe346879631dd89b26ea7f23347145c9e0afc9dcc843bbaee8b29e341"
 let scVersion = "0.54.0"
 let containerEngineAPIVersion = Version(0, 3, 5)
-let containerizationRevision = "cc3d221dd997632130d3de5f2531d23f855d7ad3"
-let containerEngineAPIRevision = "8acc11ae2e81fa5adf60bfa1312c905e2fae8e08"
+let containerizationRevision = "c0607ac9aa5b759141506fbd8fc01f423d433f1e"
+let containerEngineAPIRevision = "6e8c932fc8755a4b922fd239426e9029be0554e0"
 let scSource =
     ProcessInfo.processInfo.environment["CONTAINERIZATION_SOURCE"]
     ?? resolvedPackageLocation(identity: "containerization").map(githubRepositoryPath(from:))
@@ -143,8 +143,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-log.git", from: "1.13.2"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.80.0"),
         .package(
-            url: "https://github.com/apple/swift-nio-ssl.git",
-            revision: "322f3c2a4a21df31c84ca416bf65ee5e9059e440"
+            url: "https://github.com/stephenlclarke/swift-nio-ssl.git",
+            revision: "aee34db2144717ddce7bd145e45cf4fb9dab73fb"
         ),
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.36.0"),
         .package(url: "https://github.com/apple/swift-system.git", from: "1.6.4"),
@@ -268,6 +268,8 @@ let package = Package(
                 "ContainerCommands",
                 "ContainerXPC",
                 "ContainerResource",
+                .product(name: "ContainerizationArchive", package: "containerization"),
+                .product(name: "ContainerizationOCI", package: "containerization"),
             ]
         ),
         .testTarget(
@@ -393,7 +395,9 @@ let package = Package(
             dependencies: [
                 .product(name: "ContainerEngineService", package: "container-engine-api")
             ],
-            path: "Sources/ContainerEngineServiceCommand"
+            path: "Sources/ContainerEngineServiceCommand",
+            // The @main entry point is explicit even though its file is named main.swift.
+            swiftSettings: [.unsafeFlags(["-parse-as-library"])]
         ),
         .target(
             name: "ContainerAPIService",
