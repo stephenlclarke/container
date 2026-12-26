@@ -25,7 +25,7 @@ jobs:
   analyze:
     name: Analyze Swift
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
-    runs-on: ${{ inputs.use_pr_coverage_artifact && 'ubuntu-24.04' || 'macos-26' }}
+    runs-on: ${{ inputs.use_pr_coverage_artifact && 'ubuntu-24.04' || 'xcode-27' }}
     timeout-minutes: 90
     steps:
       - name: Check out
@@ -37,9 +37,12 @@ jobs:
       - name: Generate unit coverage
         if: ${{ !inputs.use_pr_coverage_artifact }}
         env:
-          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+          DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
           SWIFT_TEST_FLAGS: --no-parallel
-        run: make coverage-sonar
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(xcodebuild -version)" == $'Xcode 27.3\nBuild version 27C47' ]]
+          make coverage-sonar
 
       - name: Download exact-head coverage from the PR build
         if: ${{ inputs.use_pr_coverage_artifact }}
