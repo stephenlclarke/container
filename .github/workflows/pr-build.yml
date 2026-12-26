@@ -117,5 +117,7 @@ jobs:
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     permissions:
+      actions: read
       contents: read
       packages: read
+      security-events: write
