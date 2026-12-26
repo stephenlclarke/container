@@ -62,11 +62,11 @@ let releaseVersion = ProcessInfo.processInfo.environment["RELEASE_VERSION"] ?? "
 let gitCommit = ProcessInfo.processInfo.environment["GIT_COMMIT"] ?? "unspecified"
 let containerSource = ProcessInfo.processInfo.environment["CONTAINER_SOURCE"] ?? "stephenlclarke/container"
 let builderShimRepository = ProcessInfo.processInfo.environment["BUILDER_SHIM_REPOSITORY"] ?? "ghcr.io/stephenlclarke/container-builder-shim/builder"
-let builderShimVersion = ProcessInfo.processInfo.environment["BUILDER_SHIM_VERSION"] ?? "current-46750142260-865c4e9a2489"
-let builderShimDigest = ProcessInfo.processInfo.environment["BUILDER_SHIM_DIGEST"] ?? "sha256:687a71729228b3e52d2e79528cfc9bfc9ca532d069f1453d3e5f1af8e21b72fa"
+let builderShimVersion = ProcessInfo.processInfo.environment["BUILDER_SHIM_VERSION"] ?? "current-50349008935-197083d4b299"
+let builderShimDigest = ProcessInfo.processInfo.environment["BUILDER_SHIM_DIGEST"] ?? "sha256:725db2afe346879631dd89b26ea7f23347145c9e0afc9dcc843bbaee8b29e341"
 let scVersion = "0.54.0"
 let containerEngineAPIVersion = Version(0, 3, 5)
-let containerizationRevision = "f23577d6e18032782dc2b8577b8c8d60a4636dfb"
+let containerizationRevision = "cc3d221dd997632130d3de5f2531d23f855d7ad3"
 let containerEngineAPIRevision = "8acc11ae2e81fa5adf60bfa1312c905e2fae8e08"
 let scSource =
     ProcessInfo.processInfo.environment["CONTAINERIZATION_SOURCE"]
