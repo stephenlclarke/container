@@ -223,6 +223,17 @@ To revert to using the Containerization dependency from your `Package.swift`:
     bin/container system start
     ```
 
+## Verify the released builder
+
+When updating the default builder, pin the release and asset IDs, sizes and
+SHA-256 values in `assets/builder-release.lock.json` alongside the source and
+image pins. The **Released builder input** check downloads the published archive
+on a GitHub-hosted Linux ARM64 runner. It checks the registry index digest,
+loads the ARM64 image from the archive, and runs the shim's version command
+without network access. It does not build an image or start the builder VM.
+The retained result identifies the exact bytes tested; it is not a native build
+or VM qualification result.
+
 ## Develop using a local copy of container-builder-shim
 
 To test changes that require the `container-builder-shim` project:

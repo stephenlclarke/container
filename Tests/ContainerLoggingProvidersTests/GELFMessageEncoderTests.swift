@@ -210,7 +210,8 @@ struct GELFMessageEncoderTests {
     @Test func consumesPinnedGoGELFCompressionFixtures() throws {
         let fixture = try gelfOracleFixture()
         #expect(fixture.schemaVersion == 1)
-        #expect(fixture.provenance.goVersion == DockerSemanticHelperProvenance.goVersion)
+        // The checked-in reference bytes were generated independently of the shipped helper.
+        #expect(fixture.provenance.goVersion == "go1.25.6")
         #expect(fixture.provenance.goPlatform == "darwin/arm64")
         #expect(fixture.provenance.mobyTag == DockerSemanticHelperProvenance.mobyTag)
         #expect(fixture.provenance.mobyCommit == DockerSemanticHelperProvenance.mobyCommit)
