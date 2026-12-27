@@ -41,7 +41,7 @@ extension ClusterHelper {
         }
 
         let (exitCode, yaml) = try await execCapture(
-            containerId: containerId, executable: "/bin/cat",
+            containerId: containerId, executable: guest.path("bin/cat"),
             arguments: [kubeconfigPath], client: client)
         guard exitCode == 0 else {
             throw ContainerizationError(.internalError, message: "failed to read kubeconfig from \(containerId): exit \(exitCode)")

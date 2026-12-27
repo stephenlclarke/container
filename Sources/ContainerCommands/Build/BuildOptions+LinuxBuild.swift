@@ -104,38 +104,26 @@ extension BuildOptions {
 
             let builderContainerId = try Builder.containerId(for: builder)
             let sshForwarding = try BuildSSHForwarding.resolve(values: ssh)
-            let enableSSHForwarding = sshForwarding.isEnabled
             let attestations = buildAttestations()
-            let dnsNameservers = self.dns.nameservers
-            let dnsDomain = self.dns.domain
-            let dnsSearchDomains = self.dns.searchDomains
-            let dnsOptions = self.dns.options
+            let startOptions = Builder.StartOptions(
+                cpus: cpus, memory: memory, dns: dns, ssh: sshForwarding,
+                id: builderContainerId, containerSystemConfig: containerSystemConfig)
             progress.set(tasks: 0)
             progress.set(totalTasks: 3)
             try await Builder.start(
-                cpus: cpus,
-                memory: memory,
+                options: startOptions,
                 log: log,
-                dnsNameservers: dnsNameservers,
-                dnsDomain: dnsDomain,
-                dnsSearchDomains: dnsSearchDomains,
-                dnsOptions: dnsOptions,
-                enableSSHForwarding: enableSSHForwarding,
-                sshAuthSocketPath: sshForwarding.environmentSocketGuestPath,
-                sshSocketMounts: sshForwarding.socketMounts,
-                builderContainerId: builderContainerId,
-                progressUpdate: progress.handler,
-                containerSystemConfig: containerSystemConfig,
+                progressUpdate: progress.handler
             )
             progress.set(description: "Dialing builder")
 
             let builder: Builder? = try await withThrowingTaskGroup(of: Builder.self) {
-                [builderContainerId, vsockPort, cpus, memory, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, enableSSHForwarding, sshForwarding] group in
+                [builderContainerId, vsockPort, startOptions] group in
                 defer {
                     group.cancelAll()
                 }
 
-                group.addTask { [builderContainerId, vsockPort, cpus, memory, log, dnsNameservers, dnsDomain, dnsSearchDomains, dnsOptions, sshForwarding] in
+                group.addTask { [builderContainerId, vsockPort, log, startOptions] in
                     let client = ContainerClient()
                     var retryBackoff = BuilderReadinessBackoff()
                     while true {
@@ -196,19 +184,9 @@ extension BuildOptions {
                                 builderStatusError: builderStatusError
                             ) {
                                 try await Builder.start(
-                                    cpus: cpus,
-                                    memory: memory,
+                                    options: startOptions,
                                     log: log,
-                                    dnsNameservers: dnsNameservers,
-                                    dnsDomain: dnsDomain,
-                                    dnsSearchDomains: dnsSearchDomains,
-                                    dnsOptions: dnsOptions,
-                                    enableSSHForwarding: enableSSHForwarding,
-                                    sshAuthSocketPath: sshForwarding.environmentSocketGuestPath,
-                                    sshSocketMounts: sshForwarding.socketMounts,
-                                    builderContainerId: builderContainerId,
-                                    progressUpdate: progress.handler,
-                                    containerSystemConfig: containerSystemConfig,
+                                    progressUpdate: progress.handler
                                 )
                             }
 
@@ -264,9 +242,7 @@ extension BuildOptions {
             }
             let ignoreFileData = try Self.dockerignoreData(dockerfile: dockerfile, contextDir: contextDir)
 
-            // BUG: See https://github.com/apple/container/issues/735.
-            // Reject dockerfiles larger than 16kb before attempting to build.
-            // TODO: Remove when #735 was been resolved.
+            // The builder transport can disconnect on Dockerfiles of 16 KiB or more (apple/container#735).
             let maxDockerfileSize = 16 * 1024  // 16 KiB
             guard buildFileData.count < maxDockerfileSize else {
                 throw ContainerizationError(

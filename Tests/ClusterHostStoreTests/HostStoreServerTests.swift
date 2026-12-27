@@ -21,6 +21,17 @@ import Testing
 @testable import ClusterHostStoreService
 
 struct LookupStatusTests {
+    @Test func routesRequireExactPathsAndMethods() {
+        #expect(HostStoreServer.route(method: .GET, path: "/images") == .images)
+        #expect(HostStoreServer.route(method: .HEAD, path: "/images") == nil)
+        #expect(HostStoreServer.route(method: .GET, path: "/images/") == nil)
+        #expect(HostStoreServer.route(method: .GET, path: "images") == nil)
+        #expect(HostStoreServer.route(method: .HEAD, path: "/blobs/hash") == .blob("hash"))
+        #expect(HostStoreServer.route(method: .GET, path: "/blobs//hash") == .blob("/hash"))
+        #expect(HostStoreServer.route(method: .GET, path: "/blobs/") == .blob(""))
+        #expect(HostStoreServer.route(method: .POST, path: "/blobs/hash") == nil)
+    }
+
     @Test func notFoundIs404() {
         #expect(HostStoreServer.status(for: ContainerizationError(.notFound, message: "missing")) == .notFound)
     }

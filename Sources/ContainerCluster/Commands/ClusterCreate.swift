@@ -128,47 +128,25 @@ public struct ClusterCreate: AsyncParsableCommand {
         defer { progress.finish() }
         progress.start()
 
+        let image = LinuxNodeProvisioner.ImageOptions(
+            image: nodeImage, scheme: registryFlags.scheme, maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads)
+        // ClusterConfiguration.make records the control plane first, followed by workers in group order.
         let controlPlane = try LinuxNodeProvisioner(
-            name: name,
-            clusterName: name,
-            roles: workerCount == 0 ? [StandardRoles.controlPlane, StandardRoles.worker] : [StandardRoles.controlPlane],
-            nodeImage: nodeImage,
-            cpus: resourceFlags.cpus,
-            memory: resourceFlags.memory,
-            registryScheme: registryFlags.scheme,
-            maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
-            remove: remove,
-            containerSystemConfig: containerSystemConfig,
-            fqdn: fqdn,
-            sharedImageStore: sharedImageStore
-        )
-        // Workers are numbered across groups.
+            node: configuration.nodes[0], cluster: configuration, image: image,
+            cpus: resourceFlags.cpus, memory: resourceFlags.memory, containerSystemConfig: containerSystemConfig)
         var workerNodes: [LinuxNodeProvisioner] = []
         for group in workers {
             for _ in 0..<group.count {
+                let node = configuration.nodes[workerNodes.count + 1]
                 workerNodes.append(
                     try LinuxNodeProvisioner(
-                        name: ClusterHelper.workerName(cluster: name, index: workerNodes.count + 1),
-                        clusterName: name,
-                        roles: [StandardRoles.worker],
-                        nodeImage: nodeImage,
-                        cpus: group.cpus.map(Double.init),
-                        memory: group.memory,
-                        registryScheme: registryFlags.scheme,
-                        maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
-                        remove: remove,
-                        containerSystemConfig: containerSystemConfig,
-                        sharedImageStore: sharedImageStore
-                    ))
+                        node: node, cluster: configuration, image: image,
+                        cpus: group.cpus.map(Double.init), memory: group.memory, containerSystemConfig: containerSystemConfig))
             }
         }
 
         let clusterBootstrapper = ClusterBootstrapper(
-            name: name,
-            kubernetesVersion: configuration.kubernetesVersion,
-            cni: cni,
-            fqdn: fqdn,
-            sharedImageStore: sharedImageStore,
+            configuration: configuration,
             controlPlane: controlPlane,
             workers: workerNodes,
             cniManifest: cniManifest

@@ -20,6 +20,19 @@ import Testing
 @testable import ContainerBuild
 
 struct BuilderStartTests {
+    @Test func startOptionsPreserveExplicitDNSAndSSHSettings() throws {
+        let ssh = try BuildSSHForwarding.resolve(values: ["default=/tmp/agent"], environment: [:], isSocket: { _ in true })
+        let options = Builder.StartOptions(
+            cpus: 2, memory: "1g",
+            dns: .init(domain: "lab.local", nameservers: ["10.0.0.1"], options: ["ndots:2"], searchDomains: ["lab.local"]),
+            ssh: ssh, id: "buildkit", containerSystemConfig: .init())
+        #expect(options.dns.domain == "lab.local")
+        #expect(options.dns.nameservers == ["10.0.0.1"])
+        #expect(options.dns.searchDomains == ["lab.local"])
+        #expect(options.dns.options == ["ndots:2"])
+        #expect(options.ssh?.socketMounts.first?.hostPath == "/tmp/agent")
+    }
+
     @Test
     func dnsConfigurationChangedTreatsMissingAndEmptyAsEquivalent() {
         let desired = ContainerConfiguration.DNSConfiguration()

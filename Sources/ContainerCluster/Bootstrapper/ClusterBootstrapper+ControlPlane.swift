@@ -39,8 +39,8 @@ extension ClusterBootstrapper {
             sharedImageStore: sharedImageStore,
             controlPlaneEndpoint: workers.isEmpty ? ClusterHelper.nodeLocalControlPlaneEndpoint : "\(advertiseAddress):\(ClusterHelper.clusterContainerPort)")
         var r = try await ClusterHelper.execCapture(
-            containerId: nodeID, executable: "/bin/sh",
-            arguments: ["-c", "cat > /etc/kubernetes/kubeadm-config.yaml <<'EOF'\n\(configYAML)\nEOF"],
+            containerId: nodeID, executable: ClusterHelper.guest.shell,
+            arguments: ["-c", "cat > \(ClusterHelper.kubeadmConfigPath) <<'EOF'\n\(configYAML)\nEOF"],
             client: client)
         guard r.code == 0 else {
             throw ContainerizationError(.internalError, message: "write kubeadm config failed on \(nodeID): \(r.output)")
@@ -50,7 +50,7 @@ extension ClusterBootstrapper {
         r = try await ClusterHelper.execCapture(
             containerId: nodeID, executable: ClusterHelper.kubeadmPath,
             arguments: [
-                "init", "--config", "/etc/kubernetes/kubeadm-config.yaml",
+                "init", "--config", ClusterHelper.kubeadmConfigPath,
                 "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors,
             ],
             client: client)
@@ -59,7 +59,7 @@ extension ClusterBootstrapper {
         }
 
         r = try await ClusterHelper.execCapture(
-            containerId: nodeID, executable: "/bin/sh",
+            containerId: nodeID, executable: ClusterHelper.guest.shell,
             arguments: ["-c", "mkdir -p /root/.kube && cp \(ClusterHelper.kubeconfigPath) /root/.kube/config"],
             client: client)
         guard r.code == 0 else {
@@ -278,7 +278,7 @@ extension ClusterBootstrapper {
               advertiseAddress: \(advertiseAddress)
               bindPort: 6443
             nodeRegistration:
-              criSocket: unix:///run/containerd/containerd.sock
+              criSocket: \(ClusterHelper.criEndpoint)
             ---
             apiVersion: kubeadm.k8s.io/v1beta4
             kind: ClusterConfiguration

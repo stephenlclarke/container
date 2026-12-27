@@ -95,6 +95,24 @@ public struct Builder: Sendable {
         )
     }
 
+    private static func connect(
+        socket: FileHandle, group: EventLoopGroup,
+        configure: @escaping @Sendable (any Channel) -> EventLoopFuture<HTTP2ClientTransport.WrappedChannel.ConfiguredChannel>
+    ) async throws -> HTTP2ClientTransport.WrappedChannel.ConfiguredChannel {
+        let promise = group.next().makePromise(of: HTTP2ClientTransport.WrappedChannel.ConfiguredChannel.self)
+        ClientBootstrap(group: group)
+            .channelInitializer { channel in
+                configure(channel).map { configured in
+                    promise.succeed(configured)
+                }
+            }
+            .withConnectedSocket(socket.fileDescriptor)
+            .whenFailure { error in
+                promise.fail(error)
+            }
+        return try await promise.futureResult.get()
+    }
+
     init(
         socket: FileHandle,
         group: EventLoopGroup,
@@ -113,18 +131,7 @@ public struct Builder: Sendable {
             config: Builder.transportConfig(),
             serviceConfig: .init()
         ) { configure in
-            try await withCheckedThrowingContinuation { continuation in
-                ClientBootstrap(group: group)
-                    .channelInitializer { channel in
-                        configure(channel).map { configured in
-                            continuation.resume(returning: configured)
-                        }
-                    }
-                    .withConnectedSocket(socket.fileDescriptor)
-                    .whenFailure { error in
-                        continuation.resume(throwing: error)
-                    }
-            }
+            try await Self.connect(socket: socket, group: group, configure: configure)
         }
 
         let grpcClient = GRPCClient(transport: transport)

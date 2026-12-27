@@ -69,16 +69,11 @@ struct BuilderStart: AsyncParsableCommand {
         }
         progress.start()
         try await Builder.start(
-            cpus: self.cpus,
-            memory: self.memory,
+            options: .init(
+                cpus: cpus, memory: memory, dns: dns,
+                id: try Builder.containerId(for: builder), containerSystemConfig: containerSystemConfig),
             log: log,
-            dnsNameservers: self.dns.nameservers,
-            dnsDomain: self.dns.domain,
-            dnsSearchDomains: self.dns.searchDomains,
-            dnsOptions: self.dns.options,
-            builderContainerId: try Builder.containerId(for: builder),
-            progressUpdate: progress.handler,
-            containerSystemConfig: containerSystemConfig,
+            progressUpdate: progress.handler
         )
         progress.finish()
     }

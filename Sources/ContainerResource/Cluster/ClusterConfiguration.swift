@@ -78,19 +78,33 @@ public struct ClusterConfiguration: Codable, Sendable, Equatable, Identifiable {
     public let creationDate: Date
     public let labels: ResourceLabels
 
+    public struct Options: Sendable {
+        public var cni: String?
+        public var fqdn: String?
+        public var remove: Bool
+        public var sharedImageStore: Bool
+
+        public init(cni: String? = nil, fqdn: String? = nil, remove: Bool = false, sharedImageStore: Bool = false) {
+            self.cni = cni
+            self.fqdn = fqdn
+            self.remove = remove
+            self.sharedImageStore = sharedImageStore
+        }
+    }
+
     /// Creates a cluster configuration.
     ///
     /// - Throws: `.invalidArgument` if the name, Kubernetes version or nodes are invalid.
     public init(
-        name: String, kubernetesVersion: String, cni: String? = nil, fqdn: String? = nil,
-        remove: Bool = false, sharedImageStore: Bool = false, nodes: [NodeConfiguration], creationDate: Date = Date(), labels: ResourceLabels = .init()
+        name: String, kubernetesVersion: String, options: Options = .init(),
+        nodes: [NodeConfiguration], creationDate: Date = Date(), labels: ResourceLabels = .init()
     ) throws {
         self.name = name
         self.kubernetesVersion = kubernetesVersion
-        self.cni = cni
-        self.fqdn = fqdn
-        self.remove = remove
-        self.sharedImageStore = sharedImageStore
+        self.cni = options.cni
+        self.fqdn = options.fqdn
+        self.remove = options.remove
+        self.sharedImageStore = options.sharedImageStore
         self.nodes = nodes
         self.creationDate = creationDate
         self.labels = labels
@@ -198,6 +212,7 @@ public struct ClusterConfiguration: Codable, Sendable, Equatable, Identifiable {
         for i in 0..<Int(workers) {
             nodes.append(try NodeConfiguration(name: workerName(cluster: name, index: i + 1), roles: [workerRole]))
         }
-        return try ClusterConfiguration(name: name, kubernetesVersion: version, cni: cni, fqdn: fqdn, remove: remove, sharedImageStore: sharedImageStore, nodes: nodes)
+        let options = Options(cni: cni, fqdn: fqdn, remove: remove, sharedImageStore: sharedImageStore)
+        return try ClusterConfiguration(name: name, kubernetesVersion: version, options: options, nodes: nodes)
     }
 }
