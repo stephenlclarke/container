@@ -20,7 +20,7 @@ import Foundation
 public struct ReleaseVersion {
     public static func singleLine(appName: String) -> String {
         var versionDetails: [String: String] = ["build": buildType()]
-        versionDetails["commit"] = gitCommit().map { String($0.prefix(7)) } ?? "unspecified"
+        versionDetails["commit"] = displayCommit(gitCommit())
         versionDetails["containerization"] = "\(containerizationSource())@\(containerizationRef())"
         versionDetails["vminit"] = vminitImage()
         versionDetails["distribution"] = distribution()
@@ -48,6 +48,13 @@ public struct ReleaseVersion {
             return "apple"
         }
         return "custom"
+    }
+
+    static func displayCommit(_ commit: String?) -> String {
+        guard let commit, !commit.isEmpty, commit != "unspecified" else {
+            return "unspecified"
+        }
+        return String(commit.prefix(7))
     }
 
     public static func buildType() -> String {
