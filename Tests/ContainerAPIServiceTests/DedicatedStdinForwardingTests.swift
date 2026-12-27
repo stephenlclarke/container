@@ -29,11 +29,8 @@ import XPC
 @testable import ContainerAPIService
 @testable import ContainerRuntimeClient
 
-private var onHostedRunner: Bool {
-    let environment = ProcessInfo.processInfo.environment
-    return environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted"
-}
-
+// The service uses a private temporary root with no plugin factories. The
+// transport test uses an anonymous XPC endpoint and never contacts launchd.
 struct DedicatedStdinForwardingTests {
     private struct Request: Equatable, Sendable {
         let route: String?
@@ -42,7 +39,7 @@ struct DedicatedStdinForwardingTests {
         let closeOnEOF: Bool
     }
 
-    @Test(.enabled(if: onHostedRunner), arguments: [false, true])
+    @Test(arguments: [false, true])
     func rejectedBootstrapPreservesCallerInput(closeOnEOF: Bool) async throws {
         try await TemporaryStorage.withTempDir { appRoot in
             let root = URL(fileURLWithPath: appRoot.string)
@@ -74,7 +71,7 @@ struct DedicatedStdinForwardingTests {
         }
     }
 
-    @Test(.enabled(if: onHostedRunner), .timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(1)))
     func bootstrapAndAttachPreserveDescriptorOwnership() async throws {
         let received = Mutex([Request]())
         let listener = xpc_connection_create(nil, nil)
