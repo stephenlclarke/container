@@ -124,7 +124,24 @@ jobs:
           languages: swift
           build-mode: manual
 
+      - name: Select a single test build for matching PR sources
+        id: profile
+        if: inputs.sonar_pr_coverage && !inputs.publish && github.event_name == 'pull_request'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$(git rev-parse 'HEAD^{tree}')" == "$(git rev-parse "$PR_HEAD^{tree}")" ]]; then
+            echo 'coverage_only=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check packaging scripts on the PR
+        if: steps.profile.outputs.coverage_only == 'true'
+        run: make test-packaging
+
       - name: Compile once and test the release binaries
+        if: steps.profile.outputs.coverage_only != 'true'
         run: make test-release SDK_ROOT="${BUILD_SCRATCH:-$RUNNER_TEMP}/sdk" TESTED_DIR="${BUILD_SCRATCH:-$RUNNER_TEMP}/tested"
 
       - name: Analyze
@@ -159,6 +176,38 @@ jobs:
           compression-level: 1
           if-no-files-found: error
 
+      - name: Generate exact-head SonarQube coverage
+        if: ${{ inputs.sonar_pr_coverage }}
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SWIFT_TEST_FLAGS: --no-parallel
+          SAME_TREE: ${{ steps.profile.outputs.coverage_only }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          # Preserve the merge build if its tree differs from the PR head.
+          git switch --detach "$PR_HEAD"
+          sdk="${BUILD_SCRATCH:-$RUNNER_TEMP}/sdk"
+          if [[ "$SAME_TREE" != true ]]; then
+            sdk="${BUILD_SCRATCH:-$RUNNER_TEMP}/coverage"
+            GH_TOKEN="${{ github.token }}" make restore-sdk SDK_ROOT="$sdk"
+          fi
+          make static-coverage SDK_ROOT="$sdk"
+          test -s coverage.xml
+          test -s coverage-reports/unit/coverage.lcov
+
+      - name: Upload exact-head SonarQube coverage
+        if: ${{ inputs.sonar_pr_coverage }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sonar-pr-coverage-${{ github.event.pull_request.head.sha }}
+          path: |
+            coverage-reports/unit/coverage.lcov
+            coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Archive test logs
         if: always()
         run: |
@@ -176,7 +225,7 @@ jobs:
             rm -rf "${APP_ROOT}"
             echo "Removed data directory ${APP_ROOT}"
           fi
-          rm -rf coverage-reports pr-coverage
+          rm -rf coverage-reports pr-coverage coverage.xml
 
       - name: Upload logs if present
         if: always()
@@ -186,33 +235,6 @@ jobs:
           path: container-logs.tar.gz
           retention-days: 14
           if-no-files-found: ignore
-
-      - name: Generate exact-head SonarQube coverage
-        if: ${{ inputs.sonar_pr_coverage }}
-        shell: bash
-        env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          SWIFT_TEST_FLAGS: --no-parallel
-        run: |
-          set -euo pipefail
-          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
-          # The regular build tested the merge ref. SonarQube scans the PR head.
-          git switch --detach "$PR_HEAD"
-          GH_TOKEN="${{ github.token }}" make restore-sdk SDK_ROOT="${BUILD_SCRATCH:-$RUNNER_TEMP}/coverage"
-          make static-coverage SDK_ROOT="${BUILD_SCRATCH:-$RUNNER_TEMP}/coverage"
-          test -s coverage.xml
-          test -s coverage-reports/unit/coverage.lcov
-
-      - name: Upload exact-head SonarQube coverage
-        if: ${{ inputs.sonar_pr_coverage }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sonar-pr-coverage-${{ github.event.pull_request.head.sha }}
-          path: |
-            coverage-reports/unit/coverage.lcov
-            coverage.xml
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Remove temporary build products
         if: always() && runner.environment == 'self-hosted'

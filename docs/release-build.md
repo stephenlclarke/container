@@ -31,6 +31,12 @@ symbols so it can ship the tested code. This increases the download size.
 SonarQube needs an instrumented test build. It reuses the same libraries and
 does not supply any release products.
 
+On a PR with Sonar enabled, CI compares the merge tree with the PR head.
+If the trees match, one instrumented unit run covers both. Packaging script
+tests still run. If the trees differ, CI tests the merge and measures the
+PR head separately. Publication always builds and tests the optimised
+binary for its actual commit. Its embedded version must match that commit.
+
 ## Publish or recover
 
 A relevant push to main or a release branch starts **Prebuilt Binaries**.

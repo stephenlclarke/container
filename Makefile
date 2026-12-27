@@ -533,8 +533,11 @@ test-verify-developer-id-archive:
 
 .PHONY: test-built
 test: build-tests
-test test-built: test-build-artifact-directory test-debug-symbol-packaging test-homebrew-archive-checksum test-install-init test-verify-developer-id-archive
+.PHONY: test-packaging
+test test-built: test-packaging
 	@$(SWIFT) test --skip-build -c $(BUILD_CONFIGURATION) $(SWIFT_CONFIGURATION) $(SWIFT_TEST_FLAGS) --skip TestCLI --skip IntegrationTests $(if $(strip $(FILTER)),--filter '$(strip $(FILTER))')
+
+test-packaging: test-build-artifact-directory test-debug-symbol-packaging test-homebrew-archive-checksum test-install-init test-verify-developer-id-archive
 
 .PHONY: install-kernel
 install-kernel: container

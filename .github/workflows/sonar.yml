@@ -23,8 +23,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  previous:
+    name: Verify matching PR checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'stephenlclarke/container' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      test: ${{ steps.previous.outputs.test }}
+    steps:
+      - name: Verify successful jobs against the merged tree
+        id: previous
+        uses: stephenlclarke/container-compose/.github/actions/verified-checks@d9cd078262929c86e5d518ff63eb09d54474e62f
+        with:
+          spec: |
+            {
+              "repo": "container",
+              "workflow": "pr-build.yml",
+              "prefix": "sonar-pr-coverage-",
+              "checks": {
+                "test": {
+                  "job": "Invoke build / Build and test the project",
+                  "steps": [
+                    "Verify pinned build inputs",
+                    "Generate exact-head SonarQube coverage",
+                    "Upload exact-head SonarQube coverage"
+                  ],
+                  "labels": [
+                    "self-hosted",
+                    "macOS",
+                    "ARM64",
+                    "container-only"
+                  ],
+                  "runner": "container-only-mbp"
+                }
+              },
+              "files": [
+                "coverage.xml",
+                "coverage-reports/unit/coverage.lcov"
+              ],
+              "head": true
+            }
+      - name: Retain verified coverage for this run
+        if: steps.previous.outputs.test == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sonar-coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-reports/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   coverage:
-    if: ${{ !inputs.use_pr_coverage_artifact }}
+    needs: previous
+    if: >-
+      !cancelled() && (needs.previous.result == 'success' || needs.previous.result == 'skipped') && needs.previous.outputs.test != 'true' && !inputs.use_pr_coverage_artifact
     name: Generate unit coverage
     runs-on: >-
       ${{ github.repository == 'stephenlclarke/container' && github.ref == 'refs/heads/main'
@@ -77,9 +132,10 @@ jobs:
 
   analyze:
     name: Analyze Swift
-    needs: coverage
+    needs: [coverage, previous]
     if: >-
       !cancelled() && (needs.coverage.result == 'success' ||
+      (needs.coverage.result == 'skipped' && needs.previous.result == 'success' && needs.previous.outputs.test == 'true') ||
       (inputs.use_pr_coverage_artifact && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login != 'dependabot[bot]'))
