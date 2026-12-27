@@ -534,7 +534,11 @@ test-verify-developer-id-archive:
 .PHONY: test-built
 test: build-tests
 .PHONY: test-packaging
-test test-built: test-packaging
+test: test-packaging
+# A matching PR can supply the shell and Python checks only. Always run
+# the optimised Swift tests against the products selected for signing.
+test-built: $(if $(filter true,$(PACKAGING_TESTED)),,test-packaging)
+test test-built:
 	@$(SWIFT) test --skip-build -c $(BUILD_CONFIGURATION) $(SWIFT_CONFIGURATION) $(SWIFT_TEST_FLAGS) --skip TestCLI --skip IntegrationTests $(if $(strip $(FILTER)),--filter '$(strip $(FILTER))')
 
 test-packaging: test-build-artifact-directory test-debug-symbol-packaging test-homebrew-archive-checksum test-install-init test-verify-developer-id-archive

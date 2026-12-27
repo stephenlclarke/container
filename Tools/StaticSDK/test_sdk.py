@@ -18,6 +18,7 @@
 """Check invalidation and the transfer from testing to signing without a compiler."""
 
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tarfile
@@ -113,6 +114,26 @@ class StaticInputsTests(unittest.TestCase):
         self.assertIn("if: steps.profile.outputs.coverage_only != 'true'", release)
         self.assertIn("make test-release", release)
         self.assertLess(workflow.index("make static-coverage"), workflow.index("Archive test logs"))
+
+    def test_reuse_keeps_release_tests_and_input_checks(self):
+        workflows = sdk.ROOT / ".github/workflows"
+        publication = (workflows / "prebuilt-binaries.yml").read_text()
+        spec = json.JSONDecoder().raw_decode(publication.split("spec: |", 1)[1].lstrip())[0]
+        self.assertTrue(spec["head"])
+        self.assertEqual(spec["prefix"], "sonar-pr-coverage-")
+        self.assertIn("Check packaging scripts on the PR", spec["checks"]["test"]["steps"])
+        self.assertIn("Check protobuf", spec["checks"]["style"]["steps"])
+        self.assertIn("needs.changes.outputs.protobuf_checked != 'true'", publication)
+        common = (workflows / "common.yml").read_text()
+        for name in ("Verify pinned build inputs", "Compile once and test the release binaries"):
+            step = common.split("- name: " + name, 1)[1].split("- name:", 1)[0]
+            self.assertNotIn("inputs.source_checked", step.split("env:", 1)[0])
+        for checked in ("true", "false", ""):
+            plan = subprocess.check_output(
+                ["make", "-n", "test-built", "BUILD_CONFIGURATION=release", f"PACKAGING_TESTED={checked}"],
+                cwd=sdk.ROOT, text=True)
+            self.assertIn("test --skip-build -c release", plan)
+            self.assertEqual("TestBuildArtifactDirectory.sh" in plan, checked != "true")
 
     def test_publisher_seals_the_selected_tested_directory(self):
         workflow = (sdk.ROOT / ".github/workflows/common.yml").read_text()

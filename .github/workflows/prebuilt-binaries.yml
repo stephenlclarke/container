@@ -35,7 +35,12 @@ jobs:
     name: Detect Relevant Changes
     if: github.repository == 'stephenlclarke/container'
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     outputs:
+      source_checks: ${{ steps.previous.outputs.test }}
+      protobuf_checked: ${{ steps.previous.outputs.style }}
       heavy: ${{ steps.filter.outputs.heavy }}
       protobuf: ${{ steps.filter.outputs.protobuf }}
     steps:
@@ -66,6 +71,52 @@ jobs:
 
           python3 scripts/classify-build-inputs.py "$changed_files" >> "$GITHUB_OUTPUT"
 
+      - name: Verify PR source and protobuf checks independently
+        id: previous
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && steps.filter.outputs.heavy == 'true'
+        uses: stephenlclarke/container-compose/.github/actions/verified-checks@d9cd078262929c86e5d518ff63eb09d54474e62f
+        with:
+          spec: |
+            {
+              "repo": "container",
+              "workflow": "pr-build.yml",
+              "prefix": "sonar-pr-coverage-",
+              "checks": {
+                "test": {
+                  "job": "Invoke build / Build and test the project",
+                  "steps": [
+                    "Check workflow tools",
+                    "Check formatting",
+                    "Check packaging scripts on the PR",
+                    "Upload exact-head SonarQube coverage"
+                  ],
+                  "labels": [
+                    "self-hosted",
+                    "macOS",
+                    "ARM64",
+                    "container-only"
+                  ],
+                  "runner": "container-only-mbp"
+                },
+                "style": {
+                  "job": "Invoke build / Build and test the project",
+                  "steps": [
+                    "Check protobuf",
+                    "Check packaging scripts on the PR",
+                    "Upload exact-head SonarQube coverage"
+                  ],
+                  "labels": [
+                    "self-hosted",
+                    "macOS",
+                    "ARM64",
+                    "container-only"
+                  ],
+                  "runner": "container-only-mbp"
+                }
+              },
+              "head": true
+            }
+
   build:
     needs: changes
     if: needs.changes.outputs.heavy == 'true' && github.ref_type == 'branch'
@@ -73,7 +124,8 @@ jobs:
     permissions:
       contents: read
     with:
-      check_protobuf: ${{ needs.changes.outputs.protobuf == 'true' }}
+      source_checked: ${{ needs.changes.outputs.source_checks == 'true' }}
+      check_protobuf: ${{ needs.changes.outputs.protobuf == 'true' && needs.changes.outputs.protobuf_checked != 'true' }}
       publish: true
 
   tag_build:
