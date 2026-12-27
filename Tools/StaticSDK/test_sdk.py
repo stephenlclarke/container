@@ -102,6 +102,18 @@ class StaticInputsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsafe"):
                 sdk.unpack(archive, self.root / "output")
 
+    def test_matching_pr_runs_one_instrumented_build(self):
+        workflow = (sdk.ROOT / ".github/workflows/common.yml").read_text()
+        selection = workflow.split("id: profile", 1)[1].split("- name: Check packaging", 1)[0]
+        self.assertIn("inputs.sonar_pr_coverage && !inputs.publish", selection)
+        self.assertIn("HEAD^{tree}", selection)
+        self.assertIn("$PR_HEAD^{tree}", selection)
+        self.assertIn("run: make test-packaging", workflow)
+        release = workflow.split("Compile once and test the release binaries", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: steps.profile.outputs.coverage_only != 'true'", release)
+        self.assertIn("make test-release", release)
+        self.assertLess(workflow.index("make static-coverage"), workflow.index("Archive test logs"))
+
     def test_publisher_seals_the_selected_tested_directory(self):
         workflow = (sdk.ROOT / ".github/workflows/common.yml").read_text()
         tested = '${BUILD_SCRATCH:-$RUNNER_TEMP}/tested'
