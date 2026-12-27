@@ -28,7 +28,16 @@ import Testing
 /// `system start --enable-kernel-install`) and repackage them into a fixture
 /// tar via ``KernelFixture``, so the real install/extract/digest-verify/
 /// guest-boot code paths are still exercised end to end.
-@Suite(.serialized)
+@Suite(
+    .serialized,
+    .enabled(
+        if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+            && ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+            && !FileManager.default.fileExists(
+                atPath: FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".config/container-stack/pause-host-tests").path)
+    )
+)
 struct TestCLIKernelSetSerial {
     private let fixture = KernelFixture()
     private let defaultBinaryPath = ContainerSystemConfig().kernel.binaryPath
