@@ -34,7 +34,7 @@ extension Builder {
         let memory: String?
         let dns: ContainerConfiguration.DNSConfiguration
         let ssh: BuildSSHForwarding?
-        let id: String
+        package let id: String
         let containerSystemConfig: ContainerSystemConfig
 
         public init(
@@ -47,6 +47,72 @@ extension Builder {
             self.ssh = ssh
             self.id = id
             self.containerSystemConfig = containerSystemConfig
+        }
+
+        func resources() throws -> ContainerConfiguration.Resources {
+            try Parser.resources(
+                cpus: cpus.map(Double.init), memory: memory,
+                defaultCPUs: containerSystemConfig.build.cpus, defaultMemory: containerSystemConfig.build.memory)
+        }
+
+        func configuration(
+            image: ImageDescription, environment: [String], exportsMount: String, resources: ContainerConfiguration.Resources, network: String
+        ) -> ContainerConfiguration {
+            let sshSocketMounts = ssh?.socketMounts ?? []
+            let useRosetta = containerSystemConfig.build.rosetta
+            let shimArguments = Builder.shimArguments(
+                useRosetta: useRosetta,
+                dnsDomain: dns.domain,
+                dnsSearchDomains: dns.searchDomains,
+                dnsOptions: dns.options
+            )
+
+            let processConfig = ProcessConfiguration(
+                executable: LinuxGuestPaths.standard.path("usr/local/bin/container-builder-shim"),
+                arguments: shimArguments,
+                environment: environment,
+                workingDirectory: "/",
+                terminal: false,
+                user: .id(uid: 0, gid: 0)
+            )
+
+            var config = ContainerConfiguration(id: id, image: image, process: processConfig)
+            config.resources = resources
+            config.ssh = ssh?.isEnabled == true && sshSocketMounts.isEmpty
+            config.labels = [
+                ResourceLabelKeys.plugin: "builder",
+                ResourceLabelKeys.role: ResourceRoleValues.builder,
+            ]
+            if let targetSSHSocketLabelValue = ssh?.builderSocketLabelValue {
+                config.labels[BuildSSHForwarding.builderSocketLabel] = targetSSHSocketLabelValue
+            }
+            config.capAdd = ["ALL"]
+            config.mounts = [
+                .init(
+                    type: .tmpfs,
+                    source: "",
+                    destination: LinuxGuestPaths.standard.runtimeDirectory,
+                    options: []
+                ),
+                .init(
+                    type: .virtiofs,
+                    source: exportsMount,
+                    destination: LinuxGuestPaths.standard.path("var/lib/container-builder-shim/exports"),
+                    options: []
+                ),
+            ]
+            config.mounts.append(
+                contentsOf: sshSocketMounts.map { socketMount in
+                    .virtiofs(source: socketMount.hostPath, destination: socketMount.guestPath, options: [])
+                })
+            // Enable Rosetta only if the user didn't ask to disable it
+            config.rosetta = useRosetta
+
+            config.networks = [
+                AttachmentConfiguration(network: network, options: AttachmentOptions(hostname: id))
+            ]
+            config.dns = dns
+            return config
         }
     }
 
@@ -102,14 +168,7 @@ extension Builder {
         let targetSSHAuthSocketPath = options.ssh?.environmentSocketGuestPath
         let targetSSHSocketLabelValue = options.ssh?.builderSocketLabelValue
 
-        let defaultBuildCPUs: Int = containerSystemConfig.build.cpus
-        let defaultBuildMemory = containerSystemConfig.build.memory
-        let resources = try Parser.resources(
-            cpus: options.cpus.map(Double.init),
-            memory: options.memory,
-            defaultCPUs: defaultBuildCPUs,
-            defaultMemory: defaultBuildMemory,
-        )
+        let resources = try options.resources()
 
         let client = ContainerClient()
         let builderImageAliases = try Utility.imageReferenceAliases(
@@ -180,14 +239,6 @@ extension Builder {
             }
         }
 
-        let useRosetta = containerSystemConfig.build.rosetta
-        let shimArguments = Self.shimArguments(
-            useRosetta: useRosetta,
-            dnsDomain: dns.domain,
-            dnsSearchDomains: dns.searchDomains,
-            dnsOptions: dns.options
-        )
-
         let image = try await ClientImage.fetch(
             reference: builderImage,
             platform: builderPlatform,
@@ -215,55 +266,12 @@ extension Builder {
         var environment = imageConfig?.env ?? []
         environment.append(contentsOf: targetEnvVars)
 
-        let processConfig = ProcessConfiguration(
-            executable: LinuxGuestPaths.standard.path("usr/local/bin/container-builder-shim"),
-            arguments: shimArguments,
-            environment: environment,
-            workingDirectory: "/",
-            terminal: false,
-            user: .id(uid: 0, gid: 0)
-        )
-
-        var config = ContainerConfiguration(id: builderContainerId, image: imageDesc, process: processConfig)
-        config.resources = resources
-        config.ssh = enableSSHForwarding && sshSocketMounts.isEmpty
-        config.labels = [
-            ResourceLabelKeys.plugin: "builder",
-            ResourceLabelKeys.role: ResourceRoleValues.builder,
-        ]
-        if let targetSSHSocketLabelValue {
-            config.labels[BuildSSHForwarding.builderSocketLabel] = targetSSHSocketLabelValue
-        }
-        config.capAdd = ["ALL"]
-        config.mounts = [
-            .init(
-                type: .tmpfs,
-                source: "",
-                destination: LinuxGuestPaths.standard.runtimeDirectory,
-                options: []
-            ),
-            .init(
-                type: .virtiofs,
-                source: exportsMount,
-                destination: LinuxGuestPaths.standard.path("var/lib/container-builder-shim/exports"),
-                options: []
-            ),
-        ]
-        config.mounts.append(
-            contentsOf: sshSocketMounts.map { socketMount in
-                .virtiofs(source: socketMount.hostPath, destination: socketMount.guestPath, options: [])
-            })
-        // Enable Rosetta only if the user didn't ask to disable it
-        config.rosetta = useRosetta
-
         let networkClient = NetworkClient()
         guard let defaultNetwork = try await networkClient.builtin else {
             throw ContainerizationError(.invalidState, message: "default network is not present")
         }
-        config.networks = [
-            AttachmentConfiguration(network: defaultNetwork.id, options: AttachmentOptions(hostname: builderContainerId))
-        ]
-        config.dns = dns
+        let config = options.configuration(
+            image: imageDesc, environment: environment, exportsMount: exportsMount, resources: resources, network: defaultNetwork.id)
 
         let kernel = try await {
             await progressUpdate([

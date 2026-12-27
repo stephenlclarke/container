@@ -85,6 +85,29 @@ extension BuildOptions {
         }
     }
 
+    static func validateDockerfileSize(_ byteCount: Int) throws {
+        // The builder transport can disconnect on Dockerfiles of 16 KiB or more (apple/container#735).
+        let maxDockerfileSize = 16 * 1024  // 16 KiB
+        guard byteCount < maxDockerfileSize else {
+            throw ContainerizationError(
+                .invalidArgument,
+                message: """
+                    Dockerfile size (\(byteCount) bytes) must be less than \(maxDockerfileSize) bytes. \
+                    See https://github.com/apple/container/issues/735.
+                    """
+            )
+        }
+    }
+
+    func builderOptions(containerSystemConfig: ContainerSystemConfig) throws -> (Builder.StartOptions, BuildSSHForwarding) {
+        let id = try Builder.containerId(for: builder)
+        let forwarding = try BuildSSHForwarding.resolve(values: ssh)
+        let options = Builder.StartOptions(
+            cpus: cpus, memory: memory, dns: dns, ssh: forwarding,
+            id: id, containerSystemConfig: containerSystemConfig)
+        return (options, forwarding)
+    }
+
     public func runLinuxBuild(containerSystemConfig: ContainerSystemConfig) async throws {
         let dockerfile = try resolveDockerfile()
         var activeBuilder: Builder?
@@ -102,12 +125,9 @@ extension BuildOptions {
 
             progress.set(description: "Dialing builder")
 
-            let builderContainerId = try Builder.containerId(for: builder)
-            let sshForwarding = try BuildSSHForwarding.resolve(values: ssh)
+            let (startOptions, sshForwarding) = try builderOptions(containerSystemConfig: containerSystemConfig)
+            let builderContainerId = startOptions.id
             let attestations = buildAttestations()
-            let startOptions = Builder.StartOptions(
-                cpus: cpus, memory: memory, dns: dns, ssh: sshForwarding,
-                id: builderContainerId, containerSystemConfig: containerSystemConfig)
             progress.set(tasks: 0)
             progress.set(totalTasks: 3)
             try await Builder.start(
@@ -242,17 +262,7 @@ extension BuildOptions {
             }
             let ignoreFileData = try Self.dockerignoreData(dockerfile: dockerfile, contextDir: contextDir)
 
-            // The builder transport can disconnect on Dockerfiles of 16 KiB or more (apple/container#735).
-            let maxDockerfileSize = 16 * 1024  // 16 KiB
-            guard buildFileData.count < maxDockerfileSize else {
-                throw ContainerizationError(
-                    .invalidArgument,
-                    message: """
-                        Dockerfile size (\(buildFileData.count) bytes) exceeds the maximum allowed size of \(maxDockerfileSize) bytes. \
-                        See https://github.com/apple/container/issues/735.
-                        """
-                )
-            }
+            try Self.validateDockerfileSize(buildFileData.count)
 
             let secretsData: [String: Data] = try self.secrets.mapValues { secret in
                 switch secret {

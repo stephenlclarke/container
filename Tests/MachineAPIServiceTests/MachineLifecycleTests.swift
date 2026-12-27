@@ -25,6 +25,29 @@ import Testing
 @testable import MachineAPIService
 
 struct MachineLifecycleTests {
+    @Test("Log forwarding appends each stream independently and tolerates a failed sink", .timeLimit(.minutes(1)))
+    func forwardLogs() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let streams = ["stdout", "stderr", "failed"]
+        let pipes = streams.map { _ in Pipe() }
+        let logs = streams.map { directory.appendingPathComponent($0) }
+        let outputs = try logs.map { url in
+            try Data("previous\n".utf8).write(to: url)
+            return try FileHandle(forWritingTo: url)
+        }
+        defer { for handle in outputs { try? handle.close() } }
+        try outputs[2].close()
+        for (pipe, stream) in zip(pipes, streams) {
+            try pipe.fileHandleForWriting.write(contentsOf: Data(stream.utf8))
+            try pipe.fileHandleForWriting.close()
+        }
+        await MachinesService.pipeLogs(from: pipes.map(\.fileHandleForReading), to: outputs, id: "vm", log: .init(label: "test"))
+        let contents = try logs.map { try String(contentsOf: $0, encoding: .utf8) }
+        #expect(contents == ["previous\nstdout", "previous\nstderr", "previous\n"])
+    }
+
     @Test("Operations for one machine are serialized")
     func sameMachineSerializesOperations() async throws {
         let state = MachinesService.MachineState(snapshot: try Self.snapshot(id: "same"))

@@ -88,13 +88,7 @@ public struct ClusterCreate: AsyncParsableCommand {
         }
     }
 
-    public func run() async throws {
-        let log = Logger(label: ClusterHelper.pluginName, factory: { _ in StderrLogHandler() })
-
-        let skipCNI = cni?.uppercased() == ClusterHelper.noCNIName
-        let cniManifest = try Self.snapshotCNIManifest(at: skipCNI ? nil : cni)
-
-        let containerSystemConfig: ContainerSystemConfig = try await ClientHealthCheck.loadContainerSystemConfig()
+    func plan(containerSystemConfig: ContainerSystemConfig, cniManifest: String?) throws -> (ClusterConfiguration, ClusterBootstrapper) {
         let fqdn = ClusterHelper.fqdn(for: name, domain: containerSystemConfig.dns.domain)
 
         // validate() has already bounded the total by ClusterConfiguration.maxWorkers.
@@ -110,23 +104,6 @@ public struct ClusterCreate: AsyncParsableCommand {
             cni: cni,
             fqdn: fqdn
         )
-
-        let isTTY = isatty(FileHandle.standardError.fileDescriptor) == 1
-        // TotalTasks include:
-        // start, kubeadm init, one per worker, wait, write kubeconfig.
-        let progressConfig = try ProgressConfig(
-            showSpinner: isTTY,
-            showTasks: true,
-            showItems: true,
-            ignoreSmallSize: true,
-            totalTasks: 4 + workerCount,
-            clearOnFinish: isTTY,
-            outputMode: isTTY ? .ansi : .plain
-        )
-
-        let progress = ProgressBar(config: progressConfig)
-        defer { progress.finish() }
-        progress.start()
 
         let image = LinuxNodeProvisioner.ImageOptions(
             image: nodeImage, scheme: registryFlags.scheme, maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads)
@@ -151,6 +128,35 @@ public struct ClusterCreate: AsyncParsableCommand {
             workers: workerNodes,
             cniManifest: cniManifest
         )
+
+        return (configuration, clusterBootstrapper)
+    }
+
+    public func run() async throws {
+        let log = Logger(label: ClusterHelper.pluginName, factory: { _ in StderrLogHandler() })
+
+        let skipCNI = cni?.uppercased() == ClusterHelper.noCNIName
+        let cniManifest = try Self.snapshotCNIManifest(at: skipCNI ? nil : cni)
+
+        let containerSystemConfig: ContainerSystemConfig = try await ClientHealthCheck.loadContainerSystemConfig()
+        let (configuration, clusterBootstrapper) = try plan(containerSystemConfig: containerSystemConfig, cniManifest: cniManifest)
+
+        let isTTY = isatty(FileHandle.standardError.fileDescriptor) == 1
+        // TotalTasks include:
+        // start, kubeadm init, one per worker, wait, write kubeconfig.
+        let progressConfig = try ProgressConfig(
+            showSpinner: isTTY,
+            showTasks: true,
+            showItems: true,
+            ignoreSmallSize: true,
+            totalTasks: 4 + clusterBootstrapper.workers.count,
+            clearOnFinish: isTTY,
+            outputMode: isTTY ? .ansi : .plain
+        )
+
+        let progress = ProgressBar(config: progressConfig)
+        defer { progress.finish() }
+        progress.start()
 
         // Record the cluster before provisioning. Fails `.exists` for a live duplicate and replaces stale records.
         let clusterClient = ClusterClient()

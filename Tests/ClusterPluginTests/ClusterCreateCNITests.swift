@@ -27,6 +27,46 @@ import Testing
 
 @Suite("ClusterCreate --cni flag")
 struct ClusterCreateCNIFlagTests {
+    @Test func plansWorkersInGroupOrder() throws {
+        let command = try ClusterCreate.parse([
+            "--name", "dev", "--workers", "count=2,cpus=2,memory=8g", "--workers", "1", "--cni", "NONE", "--shared-image-store",
+        ])
+        let (configuration, bootstrapper) = try command.plan(containerSystemConfig: .init(), cniManifest: nil)
+        #expect(configuration.nodes.map(\.name) == ["dev", "dev-worker-1", "dev-worker-2", "dev-worker-3"])
+        #expect(bootstrapper.workers.map { $0.name } == ["dev-worker-1", "dev-worker-2", "dev-worker-3"])
+        #expect(bootstrapper.sharedImageStore)
+    }
+
+    @Test func installsKubeconfigAfterSuccessfulInit() async throws {
+        var commands: [[String]] = []
+        try await ClusterBootstrapper.initializeControlPlane(nodeID: "dev", configYAML: "kind: InitConfiguration", log: .init(label: "test")) { executable, arguments in
+            commands.append([executable] + arguments)
+            return (0, "")
+        }
+        try #require(commands.count == 3)
+        #expect(commands[0].first == "/bin/sh")
+        #expect(commands[0].last?.contains("kind: InitConfiguration") == true)
+        #expect(commands[0].last?.contains(ClusterHelper.kubeadmConfigPath) == true)
+        #expect(Array(commands[1].prefix(4)) == [ClusterHelper.kubeadmPath, "init", "--config", ClusterHelper.kubeadmConfigPath])
+        #expect(commands[2].last?.contains("cp \(ClusterHelper.kubeconfigPath) /root/.kube/config") == true)
+    }
+
+    @Test(arguments: [1, 2, 3])
+    func stopsAtFirstControlPlaneFailure(step: Int) async throws {
+        var calls = 0
+        do {
+            try await ClusterBootstrapper.initializeControlPlane(nodeID: "dev", configYAML: "yaml", log: .init(label: "test")) { _, _ in
+                calls += 1
+                return calls == step ? (1, "step failed") : (0, "")
+            }
+            Issue.record("Unexpected success")
+        } catch let error as ContainerizationError {
+            #expect(error.code == .internalError)
+            #expect(error.message.contains("step failed"))
+        }
+        #expect(calls == step)
+    }
+
     @Test func cniDefaultsToNilWhenNotProvided() throws {
         let command = try ClusterCreate.parse([])
         #expect(command.cni == nil)

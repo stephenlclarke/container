@@ -45,7 +45,14 @@ struct ClusterConfigurationTests {
         #expect(ClusterHelper.criEndpoint == "unix:///run/containerd/containerd.sock")
         #expect(ClusterHelper.nodeHostStoreSocketPath == "/opt/cluster-shim/hoststore.sock")
         #expect(ClusterHelper.nodeImageServiceSocketPath == "/run/cluster-shim/cri-image.sock")
-        #expect(ClusterHelper.readinessPath == "/readyz")
+        #expect(ClusterHelper.readinessArguments == ["get", "--raw", "/readyz", "--request-timeout=2s"])
+        #expect(ClusterHelper.bootArguments == ["-c", "test -S /run/containerd/containerd.sock"])
+        let arguments = LinuxNodeProvisioner.joinArguments(controlPlaneEndpoint: "dev:6443", token: "token", caCertHash: "digest")
+        #expect(
+            arguments == [
+                "join", "dev:6443", "--token", "token", "--discovery-token-ca-cert-hash", "digest",
+                "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors, "--cri-socket", ClusterHelper.criEndpoint,
+            ])
     }
 
     @Test func makeWithoutWorkersHasSingleDualRoleNode() throws {

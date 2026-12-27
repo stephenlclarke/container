@@ -239,7 +239,7 @@ public actor MachinesService {
         return results
     }
 
-    private static func pipeLogs(from inputs: [FileHandle], to outputs: [FileHandle], id: String, log: Logger) async {
+    static func pipeLogs(from inputs: [FileHandle], to outputs: [FileHandle], id: String, log: Logger) async {
         await withTaskGroup(of: Result<Void, Error>.self) { group in
             for (from, to) in zip(inputs, outputs) {
                 group.addTask {

@@ -211,6 +211,16 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         return ip
     }
 
+    static func joinArguments(controlPlaneEndpoint: String, token: String, caCertHash: String) -> [String] {
+        [
+            "join", controlPlaneEndpoint,
+            "--token", token,
+            "--discovery-token-ca-cert-hash", caCertHash,
+            "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors,
+            "--cri-socket", ClusterHelper.criEndpoint,
+        ]
+    }
+
     public func join(
         controlPlaneEndpoint: String,
         token: String,
@@ -221,13 +231,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         let (code, output) = try await ClusterHelper.execCapture(
             containerId: name,
             executable: ClusterHelper.kubeadmPath,
-            arguments: [
-                "join", controlPlaneEndpoint,
-                "--token", token,
-                "--discovery-token-ca-cert-hash", caCertHash,
-                "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors,
-                "--cri-socket", ClusterHelper.criEndpoint,
-            ],
+            arguments: Self.joinArguments(controlPlaneEndpoint: controlPlaneEndpoint, token: token, caCertHash: caCertHash),
             client: client)
         guard code == 0 else {
             throw ContainerizationError(.internalError, message: "kubeadm join failed on \(name): \(output)")
