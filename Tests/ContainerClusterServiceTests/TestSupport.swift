@@ -80,5 +80,5 @@ func makeConfig(_ name: String, workers: UInt = 0) -> ClusterConfiguration {
             nodes.append(try! NodeConfiguration(name: "\(name)-worker-\(i)", roles: ["worker"]))
         }
     }
-    return try! ClusterConfiguration(name: name, kubernetesVersion: "v1.35.5", cni: nil, fqdn: nil, nodes: nodes)
+    return try! ClusterConfiguration(name: name, kubernetesVersion: "v1.35.5", nodes: nodes)
 }

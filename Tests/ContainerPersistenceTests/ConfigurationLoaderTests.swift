@@ -24,6 +24,10 @@ import Testing
 @testable import ContainerPersistence
 
 struct ConfigurationLoaderTests {
+    @Test func defaultKernelUsesThePinnedKataArchive() {
+        #expect(KernelConfig.defaultURL.absoluteString == "https://github.com/kata-containers/kata-containers/releases/download/4.3.1/kata-static-4.3.1-arm64.tar.zst")
+    }
+
     private static func writeToml(_ contents: String, to path: FilePath) throws {
         try contents.write(
             to: URL(filePath: path.string),

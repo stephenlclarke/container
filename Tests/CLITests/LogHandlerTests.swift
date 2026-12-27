@@ -61,4 +61,40 @@ struct LogHandlerTests {
         #expect(output.contains("swift-log-path"))
         #expect(output.contains("def456"))
     }
+
+    @Test
+    func handlersAcceptPrimaryLogEvent() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("container-log-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let url = directory.appendingPathComponent("events.log")
+        var fileHandler = try FileLogHandler(
+            label: "container-log-tests",
+            category: "events",
+            path: FilePath(url.path)
+        )
+        fileHandler.metadata = ["scope": "handler"]
+
+        let event = LogEvent(
+            level: .warning,
+            message: "primary event",
+            metadata: ["scope": "event", "request": "123"],
+            source: "ContainerLogTests",
+            file: #fileID,
+            function: #function,
+            line: #line
+        )
+
+        fileHandler.log(event: event)
+        StderrLogHandler().log(event: event)
+        OSLogHandler(label: "container-log-tests", category: "events").log(event: event)
+
+        let output = try String(contentsOf: url, encoding: .utf8)
+        #expect(output.contains("[warning] container-log-tests events"))
+        #expect(output.contains("primary event"))
+        #expect(output.contains("event"))
+        #expect(output.contains("123"))
+        #expect(!output.contains("handler"))
+    }
 }

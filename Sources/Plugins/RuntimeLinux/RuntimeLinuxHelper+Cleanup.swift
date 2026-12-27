@@ -31,7 +31,8 @@ extension RuntimeLinuxHelper {
         @Option(help: "Root directory for the sandbox")
         var root: String
 
-        // All Linux container state lives in the bundle, which the daemon removes itself.
-        func run() async throws {}
+        func run() async throws {
+            // All Linux container state lives in the bundle, which the daemon removes itself.
+        }
     }
 }

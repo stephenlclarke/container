@@ -110,7 +110,10 @@ extension XPCClient {
                     let route = message.string(key: XPCMessage.routeKey) ?? "nil"
                     let timeoutTask = Task.detached {
                         do {
-                            try await Task.sleep(for: responseTimeout)
+                            // Use a monotonic deadline to avoid the Clock.sleep(for:)
+                            // specialisation implicated in optimised Compose crashes.
+                            let clock = ContinuousClock()
+                            try await clock.sleep(until: clock.now.advanced(by: responseTimeout))
                         } catch {
                             return
                         }

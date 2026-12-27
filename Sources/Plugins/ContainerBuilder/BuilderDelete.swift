@@ -59,13 +59,8 @@ struct BuilderDelete: AsyncParsableCommand {
                 try await client.stop(id: container.id)
             }
             try await client.delete(id: container.id)
-        } catch {
-            if error is ContainerizationError {
-                if (error as? ContainerizationError)?.code == .notFound {
-                    return
-                }
-            }
-            throw error
+        } catch let error as ContainerizationError where error.code == .notFound {
+            // Deleting an absent builder is idempotent.
         }
     }
 }

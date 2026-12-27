@@ -23,6 +23,21 @@ import Testing
 @testable import ContainerCommands
 
 struct BuildCommandTests {
+    @Test func dockerfileLimitIsExclusive() throws {
+        try BuildOptions.validateDockerfileSize(16383)
+        for size in [16384, 16385] {
+            #expect(throws: (any Error).self) { try BuildOptions.validateDockerfileSize(size) }
+        }
+    }
+
+    @Test func namedBuilderUsesTheRequestedInstance() throws {
+        let command = try BuildOptions.parse(["--builder", "remote", "."])
+        let (options, forwarding) = try command.builderOptions(containerSystemConfig: .init())
+        #expect(options.id == Builder.builderContainerId + "-remote")
+        #expect(!forwarding.isEnabled)
+        #expect(options.ssh?.metadataValues == forwarding.metadataValues)
+    }
+
     @Test
     func stoppedBuilderFailsBeforeRestarting() {
         #expect(BuildOptions.builderExitedBeforeDial(status: .stopped))

@@ -15,6 +15,7 @@
 //===----------------------------------------------------------------------===//
 
 import ContainerAPIClient
+import ContainerResource
 import ContainerizationError
 import Logging
 
@@ -35,33 +36,19 @@ public struct ClusterBootstrapper: Sendable {
     let controlPlane: any NodeProvisioner
     let workers: [any NodeProvisioner]
 
-    /// - Parameters:
-    ///   - name: Cluster name, also the control-plane node's name.
-    ///   - kubernetesVersion: Exact Kubernetes version for kubeadm, e.g. `v1.35.5`. It must match the version installed on the nodes.
-    ///   - cni: Path to a CNI manifest, `"NONE"` to skip installing one, or nil for the default.
-    ///   - fqdn: DNS name for the API server, added to its certificate SANs.
-    ///   - sharedImageStore: Points the kubelet at cluster-shim's image service. The provisioners
-    ///     must install cluster-shim on the nodes.
-    ///   - controlPlane: Provisioner for the control-plane node, whose name must be `name`. Its roles include
-    ///     `StandardRoles.worker` when the cluster has no separate workers.
-    ///   - workers: Provisioners for the worker nodes to join, in order. Each must be named
-    ///     `ClusterHelper.workerName(cluster:index:)`, which `list` and `delete` rely on.
+    /// Use the persisted cluster settings and the manifest captured before provisioning.
     public init(
-        name: String,
-        kubernetesVersion: String,
-        cni: String?,
-        fqdn: String?,
-        sharedImageStore: Bool,
+        configuration: ClusterConfiguration,
         controlPlane: any NodeProvisioner,
         workers: [any NodeProvisioner],
         cniManifest: String? = nil
     ) {
-        self.name = name
-        self.kubernetesVersion = kubernetesVersion
-        self.cni = cni
+        self.name = configuration.name
+        self.kubernetesVersion = configuration.kubernetesVersion
+        self.cni = configuration.cni
         self.cniManifest = cniManifest
-        self.fqdn = fqdn
-        self.sharedImageStore = sharedImageStore
+        self.fqdn = configuration.fqdn
+        self.sharedImageStore = configuration.sharedImageStore
         self.controlPlane = controlPlane
         self.workers = workers
     }

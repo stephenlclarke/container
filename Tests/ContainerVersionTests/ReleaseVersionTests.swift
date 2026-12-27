@@ -14,11 +14,22 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
-import ContainerVersion
 import Foundation
 import Testing
 
+@testable import ContainerVersion
+
 struct ReleaseVersionTests {
+    @Test func displayCommitKeepsUnspecifiedPlaceholder() {
+        #expect(ReleaseVersion.displayCommit(nil) == "unspecified")
+        #expect(ReleaseVersion.displayCommit("") == "unspecified")
+        #expect(ReleaseVersion.displayCommit("unspecified") == "unspecified")
+    }
+
+    @Test func displayCommitShortensGitCommit() {
+        #expect(ReleaseVersion.displayCommit("1234567890abcdef") == "1234567")
+    }
+
     @Test
     func runtimeCapabilityManifestIsVersionedUniqueAndSorted() throws {
         let manifest = RuntimeCapabilityManifest.current

@@ -24,6 +24,8 @@ import Logging
 extension ClusterHelper {
     // MARK: - Readiness
 
+    static let readinessArguments = ["get", "--raw", guest.path("readyz"), "--request-timeout=2s"]
+    static let bootArguments = ["-c", "test -S \(containerdSocket)"]
     static let readinessPollInterval: Duration = .seconds(2)
 
     static func readinessPollDelay(elapsed: Duration) -> Duration? {
@@ -62,8 +64,8 @@ extension ClusterHelper {
         for attempt in 1...timeout {
             let pollStart = ContinuousClock.now
             let result = try await execCapture(
-                containerId: containerId, executable: "/bin/sh",
-                arguments: ["-c", "test -S /run/containerd/containerd.sock"], client: client)
+                containerId: containerId, executable: guest.shell,
+                arguments: bootArguments, client: client)
             if result.code == 0 { return }
             if attempt == timeout {
                 log.info("check container logs with 'container logs \(containerId)'")
@@ -86,7 +88,7 @@ extension ClusterHelper {
             do {
                 code = try await runProbe(
                     client: client, containerId: containerId,
-                    arguments: ["get", "--raw", "/readyz", "--request-timeout=2s"])
+                    arguments: readinessArguments)
             } catch {
                 throw ContainerizationError(
                     .internalError, message: "cluster \(containerId) stopped unexpectedly during startup: \(error)")
