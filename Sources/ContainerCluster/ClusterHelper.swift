@@ -52,10 +52,14 @@ public struct ClusterHelper {
     }
 
     public static let nodeImage = "docker.io/kindest/node:v1.35.5@sha256:ce977ae6d65918d0b58a5f8b5e940429c2ce42fa3a5619ec2bbc60b949c0ac95"
-    static let kubeconfigPath = "/etc/kubernetes/admin.conf"
-    static let kubeconfigEnv = "KUBECONFIG=/etc/kubernetes/admin.conf"
-    static let kubectlPath = "/bin/kubectl"
-    public static let kubeadmPath = "/usr/bin/kubeadm"
+    static let guest = LinuxGuestPaths.standard
+    static let kubeconfigPath = guest.path("etc/kubernetes/admin.conf")
+    static let kubeadmConfigPath = guest.path("etc/kubernetes/kubeadm-config.yaml")
+    static let kubeconfigEnv = "KUBECONFIG=\(kubeconfigPath)"
+    static let kubectlPath = guest.path("bin/kubectl")
+    public static let kubeadmPath = guest.path("usr/bin/kubeadm")
+    static let containerdSocket = guest.path("run/containerd/containerd.sock")
+    static let criEndpoint = "unix://\(containerdSocket)"
     public static let ignorePreflightErrors =
         "Swap,SystemVerification,FileContent--proc-sys-net-bridge-bridge-nf-call-iptables"
     static let podSubnet = "10.244.0.0/16"
@@ -72,11 +76,11 @@ public struct ClusterHelper {
     /// Host socket served by the cluster-hoststore plugin and relayed into each node.
     public static let hostStoreSocketPath = ApplicationRoot.path.appending("cluster-hoststore.sock")
     /// Where the host store socket appears inside a node. Must match cluster-shim.
-    static let nodeHostStoreSocketPath = "/opt/cluster-shim/hoststore.sock"
+    static let nodeHostStoreSocketPath = guest.path("opt/cluster-shim/hoststore.sock")
     /// Where the cluster-shim binary is installed inside a node.
-    static let nodeShimPath = "/usr/local/bin/cluster-shim"
+    static let nodeShimPath = guest.path("usr/local/bin/cluster-shim")
     /// The kubelet's CRI image service, served by cluster-shim. Must match cluster-shim.
-    static let nodeImageServiceSocketPath = "/run/cluster-shim/cri-image.sock"
+    static let nodeImageServiceSocketPath = guest.path("run/cluster-shim/cri-image.sock")
 
     /// Returns the cluster-shim binary in the cluster plugin's resources.
     /// Builds made without container services running do not include it.

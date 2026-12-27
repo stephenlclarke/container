@@ -270,7 +270,7 @@ struct ApplicationHealthTests {
     }
 
     private static func expectedContainerizationProvenance() throws -> String {
-        let data = try Data(contentsOf: URL(fileURLWithPath: "Package.resolved"))
+        let data = try Data(contentsOf: URL(fileURLWithPath: "Tests").resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("Package.resolved"))
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let pins = try #require(object["pins"] as? [[String: Any]])
         let pin = try #require(pins.first { ($0["identity"] as? String) == "containerization" })

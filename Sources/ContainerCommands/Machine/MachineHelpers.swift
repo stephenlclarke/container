@@ -77,7 +77,7 @@ func bootMachine(
         }
 
         let processConfig = ProcessConfiguration(
-            executable: "/bin/sh",
+            executable: LinuxGuestPaths.standard.shell,
             arguments: ["-c", MachineUserSetup.script],
             environment: snapshot.configuration.processEnvironment,
             terminal: false

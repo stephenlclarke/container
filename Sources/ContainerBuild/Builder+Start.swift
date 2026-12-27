@@ -29,34 +29,106 @@ import TerminalProgress
 extension Builder {
     public static let builderResourceDir = "builder"
 
+    public struct StartOptions: Sendable {
+        let cpus: Int64?
+        let memory: String?
+        let dns: ContainerConfiguration.DNSConfiguration
+        let ssh: BuildSSHForwarding?
+        package let id: String
+        let containerSystemConfig: ContainerSystemConfig
+
+        public init(
+            cpus: Int64?, memory: String?, dns: Flags.DNS, ssh: BuildSSHForwarding? = nil,
+            id: String, containerSystemConfig: ContainerSystemConfig
+        ) {
+            self.cpus = cpus
+            self.memory = memory
+            self.dns = Utility.dnsConfiguration(from: dns, defaults: containerSystemConfig.container.dns)
+            self.ssh = ssh
+            self.id = id
+            self.containerSystemConfig = containerSystemConfig
+        }
+
+        func resources() throws -> ContainerConfiguration.Resources {
+            try Parser.resources(
+                cpus: cpus.map(Double.init), memory: memory,
+                defaultCPUs: containerSystemConfig.build.cpus, defaultMemory: containerSystemConfig.build.memory)
+        }
+
+        func configuration(
+            image: ImageDescription, environment: [String], exportsMount: String, resources: ContainerConfiguration.Resources, network: String
+        ) -> ContainerConfiguration {
+            let sshSocketMounts = ssh?.socketMounts ?? []
+            let useRosetta = containerSystemConfig.build.rosetta
+            let shimArguments = Builder.shimArguments(
+                useRosetta: useRosetta,
+                dnsDomain: dns.domain,
+                dnsSearchDomains: dns.searchDomains,
+                dnsOptions: dns.options
+            )
+
+            let processConfig = ProcessConfiguration(
+                executable: LinuxGuestPaths.standard.path("usr/local/bin/container-builder-shim"),
+                arguments: shimArguments,
+                environment: environment,
+                workingDirectory: "/",
+                terminal: false,
+                user: .id(uid: 0, gid: 0)
+            )
+
+            var config = ContainerConfiguration(id: id, image: image, process: processConfig)
+            config.resources = resources
+            config.ssh = ssh?.isEnabled == true && sshSocketMounts.isEmpty
+            config.labels = [
+                ResourceLabelKeys.plugin: "builder",
+                ResourceLabelKeys.role: ResourceRoleValues.builder,
+            ]
+            if let targetSSHSocketLabelValue = ssh?.builderSocketLabelValue {
+                config.labels[BuildSSHForwarding.builderSocketLabel] = targetSSHSocketLabelValue
+            }
+            config.capAdd = ["ALL"]
+            config.mounts = [
+                .init(
+                    type: .tmpfs,
+                    source: "",
+                    destination: LinuxGuestPaths.standard.runtimeDirectory,
+                    options: []
+                ),
+                .init(
+                    type: .virtiofs,
+                    source: exportsMount,
+                    destination: LinuxGuestPaths.standard.path("var/lib/container-builder-shim/exports"),
+                    options: []
+                ),
+            ]
+            config.mounts.append(
+                contentsOf: sshSocketMounts.map { socketMount in
+                    .virtiofs(source: socketMount.hostPath, destination: socketMount.guestPath, options: [])
+                })
+            // Enable Rosetta only if the user didn't ask to disable it
+            config.rosetta = useRosetta
+
+            config.networks = [
+                AttachmentConfiguration(network: network, options: AttachmentOptions(hostname: id))
+            ]
+            config.dns = dns
+            return config
+        }
+    }
+
     public static func start(
-        cpus: Int64?,
-        memory: String?,
+        options: StartOptions,
         log: Logger,
-        dnsNameservers: [String] = [],
-        dnsDomain: String? = nil,
-        dnsSearchDomains: [String] = [],
-        dnsOptions: [String] = [],
-        enableSSHForwarding: Bool = false,
-        sshAuthSocketPath: String? = nil,
-        sshSocketMounts: [BuildSSHForwarding.SocketMount] = [],
-        builderContainerId: String = Builder.builderContainerId,
-        progressUpdate: @escaping ProgressUpdateHandler,
-        containerSystemConfig: ContainerSystemConfig,
+        progressUpdate: @escaping ProgressUpdateHandler
     ) async throws {
+        let containerSystemConfig = options.containerSystemConfig
+        let builderContainerId = options.id
+        let dns = options.dns
+        let enableSSHForwarding = options.ssh?.isEnabled == true
+        let sshSocketMounts = options.ssh?.socketMounts ?? []
         guard ManagedContainer.nameValid(builderContainerId) else {
             throw ContainerizationError(.invalidArgument, message: "container ID \(builderContainerId) is not a valid container ID")
         }
-        let dns = Utility.dnsConfiguration(
-            from: .init(
-                domain: dnsDomain,
-                nameservers: dnsNameservers,
-                options: dnsOptions,
-                searchDomains: dnsSearchDomains
-            ),
-            defaults: containerSystemConfig.container.dns
-        )
-
         await progressUpdate([
             .setDescription("Fetching BuildKit image"),
             .setItemsName("blobs"),
@@ -93,26 +165,10 @@ extension Builder {
             targetEnvVars.append("NO_COLOR=true")
         }
         targetEnvVars.sort()
-        let targetSSHAuthSocketPath =
-            enableSSHForwarding
-            ? sshAuthSocketPath ?? (sshSocketMounts.isEmpty ? ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"] : nil)
-            : nil
-        let targetSSHSocketLabelValue =
-            enableSSHForwarding
-            ? BuildSSHForwarding.builderSocketLabelValue(
-                socketMounts: sshSocketMounts,
-                environmentSocketGuestPath: targetSSHAuthSocketPath
-            ) ?? targetSSHAuthSocketPath
-            : nil
+        let targetSSHAuthSocketPath = options.ssh?.environmentSocketGuestPath
+        let targetSSHSocketLabelValue = options.ssh?.builderSocketLabelValue
 
-        let defaultBuildCPUs: Int = containerSystemConfig.build.cpus
-        let defaultBuildMemory = containerSystemConfig.build.memory
-        let resources = try Parser.resources(
-            cpus: cpus.map(Double.init),
-            memory: memory,
-            defaultCPUs: defaultBuildCPUs,
-            defaultMemory: defaultBuildMemory,
-        )
+        let resources = try options.resources()
 
         let client = ContainerClient()
         let builderImageAliases = try Utility.imageReferenceAliases(
@@ -158,8 +214,6 @@ extension Builder {
                     try await startBuildKit(
                         client: client,
                         id: existingContainer.id,
-                        progressUpdate,
-                        nil,
                         sshAuthSocketPath: targetSSHAuthSocketPath,
                         inheritSSHAuthSocketFromEnvironment: sshSocketMounts.isEmpty
                     )
@@ -184,14 +238,6 @@ extension Builder {
                 break
             }
         }
-
-        let useRosetta = containerSystemConfig.build.rosetta
-        let shimArguments = Self.shimArguments(
-            useRosetta: useRosetta,
-            dnsDomain: dns.domain,
-            dnsSearchDomains: dns.searchDomains,
-            dnsOptions: dns.options
-        )
 
         let image = try await ClientImage.fetch(
             reference: builderImage,
@@ -220,60 +266,12 @@ extension Builder {
         var environment = imageConfig?.env ?? []
         environment.append(contentsOf: targetEnvVars)
 
-        let processConfig = ProcessConfiguration(
-            executable: "/usr/local/bin/container-builder-shim",
-            arguments: shimArguments,
-            environment: environment,
-            workingDirectory: "/",
-            terminal: false,
-            user: .id(uid: 0, gid: 0)
-        )
-
-        var config = ContainerConfiguration(id: builderContainerId, image: imageDesc, process: processConfig)
-        config.resources = resources
-        config.ssh = enableSSHForwarding && sshSocketMounts.isEmpty
-        config.labels = [
-            ResourceLabelKeys.plugin: "builder",
-            ResourceLabelKeys.role: ResourceRoleValues.builder,
-        ]
-        if let targetSSHSocketLabelValue {
-            config.labels[BuildSSHForwarding.builderSocketLabel] = targetSSHSocketLabelValue
-        }
-        config.capAdd = ["ALL"]
-        config.mounts = [
-            .init(
-                type: .tmpfs,
-                source: "",
-                destination: "/run",
-                options: []
-            ),
-            .init(
-                type: .virtiofs,
-                source: exportsMount,
-                destination: "/var/lib/container-builder-shim/exports",
-                options: []
-            ),
-        ]
-        config.mounts.append(
-            contentsOf: sshSocketMounts.map { socketMount in
-                .virtiofs(source: socketMount.hostPath, destination: socketMount.guestPath, options: [])
-            })
-        // Enable Rosetta only if the user didn't ask to disable it
-        config.rosetta = useRosetta
-
         let networkClient = NetworkClient()
         guard let defaultNetwork = try await networkClient.builtin else {
             throw ContainerizationError(.invalidState, message: "default network is not present")
         }
-        config.networks = [
-            AttachmentConfiguration(network: defaultNetwork.id, options: AttachmentOptions(hostname: builderContainerId))
-        ]
-        config.dns = ContainerConfiguration.DNSConfiguration(
-            nameservers: dns.nameservers,
-            domain: dns.domain,
-            searchDomains: dns.searchDomains,
-            options: dns.options
-        )
+        let config = options.configuration(
+            image: imageDesc, environment: environment, exportsMount: exportsMount, resources: resources, network: defaultNetwork.id)
 
         let kernel = try await {
             await progressUpdate([
@@ -304,8 +302,7 @@ extension Builder {
         try await startBuildKit(
             client: client,
             id: builderContainerId,
-            progressUpdate,
-            taskManager,
+            taskManager: taskManager,
             sshAuthSocketPath: targetSSHAuthSocketPath,
             inheritSSHAuthSocketFromEnvironment: sshSocketMounts.isEmpty
         )
@@ -360,8 +357,7 @@ extension Builder {
 private func startBuildKit(
     client: ContainerClient,
     id: String,
-    _ progress: @escaping ProgressUpdateHandler,
-    _ taskManager: ProgressTaskCoordinator? = nil,
+    taskManager: ProgressTaskCoordinator? = nil,
     sshAuthSocketPath: String? = nil,
     inheritSSHAuthSocketFromEnvironment: Bool = true
 ) async throws {

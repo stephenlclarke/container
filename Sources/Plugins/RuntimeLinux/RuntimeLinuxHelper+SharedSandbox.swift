@@ -22,6 +22,7 @@ import ContainerRuntimeLinuxServer
 import ContainerXPC
 import Foundation
 import Logging
+import SystemPackage
 
 extension RuntimeLinuxHelper {
     struct SharedSandbox: AsyncParsableCommand {

@@ -25,6 +25,36 @@ import Testing
 struct ClusterConfigurationTests {
     private let image = "docker.io/kindest/node:v1.35.5@sha256:abc"
 
+    @Test func provisionersUseTheRecordedTopology() throws {
+        let config = try ClusterConfiguration.make(
+            name: "dev", nodeImage: image, remove: true, sharedImageStore: true, workers: 1, cni: "NONE", fqdn: "dev.test")
+        let nodes = try config.nodes.map { try LinuxNodeProvisioner(node: $0, cluster: config, containerSystemConfig: .init()) }
+        let bootstrapper = ClusterBootstrapper(configuration: config, controlPlane: nodes[0], workers: [nodes[1]])
+        #expect(bootstrapper.controlPlane.name == "dev")
+        #expect(bootstrapper.workers.first?.name == "dev-worker-1")
+        #expect(bootstrapper.skipCNI)
+        #expect(bootstrapper.sharedImageStore)
+        #expect(bootstrapper.fqdn == "dev.test")
+        #expect(bootstrapper.kubernetesVersion == "v1.35.5")
+    }
+
+    @Test func nodePathsMatchTheImage() {
+        #expect(ClusterHelper.guest.shell == "/bin/sh")
+        #expect(ClusterHelper.kubeconfigEnv == "KUBECONFIG=/etc/kubernetes/admin.conf")
+        #expect(ClusterHelper.kubeadmConfigPath == "/etc/kubernetes/kubeadm-config.yaml")
+        #expect(ClusterHelper.criEndpoint == "unix:///run/containerd/containerd.sock")
+        #expect(ClusterHelper.nodeHostStoreSocketPath == "/opt/cluster-shim/hoststore.sock")
+        #expect(ClusterHelper.nodeImageServiceSocketPath == "/run/cluster-shim/cri-image.sock")
+        #expect(ClusterHelper.readinessArguments == ["get", "--raw", "/readyz", "--request-timeout=2s"])
+        #expect(ClusterHelper.bootArguments == ["-c", "test -S /run/containerd/containerd.sock"])
+        let arguments = LinuxNodeProvisioner.joinArguments(controlPlaneEndpoint: "dev:6443", token: "token", caCertHash: "digest")
+        #expect(
+            arguments == [
+                "join", "dev:6443", "--token", "token", "--discovery-token-ca-cert-hash", "digest",
+                "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors, "--cri-socket", ClusterHelper.criEndpoint,
+            ])
+    }
+
     @Test func makeWithoutWorkersHasSingleDualRoleNode() throws {
         let c = try ClusterConfiguration.make(
             name: "dev", nodeImage: image, remove: false, workers: 0, cni: nil, fqdn: nil)

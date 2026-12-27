@@ -121,26 +121,38 @@ package struct HostStoreServer: Sendable {
             return
         }
 
-        if request.method == .GET && url.path == "/images" {
+        switch Self.route(method: request.method, path: url.path) {
+        case .images:
             let reference = url.queryItems?.first { $0.name == "ref" }?.value
             guard let reference, (try? Reference.parse(reference)) != nil else {
                 try await writeStatus(.badRequest, outbound: outbound)
                 return
             }
             try await writeImage(reference: reference, outbound: outbound)
-            return
-        }
-
-        if (request.method == .GET || request.method == .HEAD) && url.path.hasPrefix("/blobs/") {
-            guard let digest = try? ParsedDigest(parsing: String(url.path.dropFirst("/blobs/".count))) else {
+        case .blob(let value):
+            guard let digest = try? ParsedDigest(parsing: value) else {
                 try await writeStatus(.badRequest, outbound: outbound)
                 return
             }
             try await writeBlob(digest: digest, includeBody: request.method == .GET, outbound: outbound)
-            return
+        case nil:
+            try await writeStatus(.notFound, outbound: outbound)
         }
+    }
 
-        try await writeStatus(.notFound, outbound: outbound)
+    enum Route: Equatable {
+        case images
+        case blob(String)
+    }
+
+    static func route(method: HTTPMethod, path: String) -> Route? {
+        // Preserve empty segments so a repeated slash cannot alias a valid digest.
+        let parts = path.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
+        if method == .GET && parts == ["", "images"] { return .images }
+        guard method == .GET || method == .HEAD, parts.count == 3, parts[0].isEmpty, parts[1] == "blobs" else {
+            return nil
+        }
+        return .blob(String(parts[2]))
     }
 
     private func writeImage(reference: String, outbound: HTTPWriter) async throws {

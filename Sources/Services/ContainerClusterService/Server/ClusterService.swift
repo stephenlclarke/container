@@ -98,20 +98,27 @@ public actor ClusterService {
     static func resources(configurations: [ClusterConfiguration], snapshots: [ContainerSnapshot]) -> [ClusterResource] {
         let byID = Dictionary(snapshots.map { ($0.configuration.id, $0) }, uniquingKeysWith: { first, _ in first })
         return configurations.sorted { $0.name < $1.name }.map { config in
-            let nodes = config.nodes.map { node -> ClusterNodeState in
-                guard let snapshot = byID[node.name] else {
-                    return ClusterNodeState(name: node.name, status: .stopped)
-                }
-                let addresses = snapshot.networks.compactMap { $0.ipv4Address?.address.description }
-                let ports = snapshot.configuration.publishedPorts.map { "\($0.hostPort)->\($0.containerPort)" }
-                return ClusterNodeState(
-                    name: node.name, status: snapshot.status,
-                    addresses: addresses.isEmpty ? nil : addresses,
-                    ports: ports.isEmpty ? nil : ports)
-            }
+            let nodes = config.nodes.map { nodeState(name: $0.name, snapshot: byID[$0.name]) }
             let up = nodes.filter { $0.status == .running }.count
-            let state: ClusterState = up == 0 ? .stopped : (up == nodes.count ? .running : .degraded)
+            let state: ClusterState
+            if up == 0 {
+                state = .stopped
+            } else {
+                state = up == nodes.count ? .running : .degraded
+            }
             return ClusterResource(configuration: config, status: ClusterStatus(state: state, nodes: nodes))
         }
+    }
+
+    private static func nodeState(name: String, snapshot: ContainerSnapshot?) -> ClusterNodeState {
+        guard let snapshot else {
+            return ClusterNodeState(name: name, status: .stopped)
+        }
+        let addresses = snapshot.networks.compactMap { $0.ipv4Address?.address.description }
+        let ports = snapshot.configuration.publishedPorts.map { "\($0.hostPort)->\($0.containerPort)" }
+        return ClusterNodeState(
+            name: name, status: snapshot.status,
+            addresses: addresses.isEmpty ? nil : addresses,
+            ports: ports.isEmpty ? nil : ports)
     }
 }

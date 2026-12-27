@@ -48,14 +48,8 @@ struct BuilderStop: AsyncParsableCommand {
         do {
             let client = ContainerClient()
             try await client.stop(id: try Builder.containerId(for: builder))
-        } catch {
-            if error is ContainerizationError {
-                if (error as? ContainerizationError)?.code == .notFound {
-                    log.warning("builder is not running")
-                    return
-                }
-            }
-            throw error
+        } catch let error as ContainerizationError where error.code == .notFound {
+            log.warning("builder is not running")
         }
     }
 }

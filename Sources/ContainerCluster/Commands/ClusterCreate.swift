@@ -88,13 +88,7 @@ public struct ClusterCreate: AsyncParsableCommand {
         }
     }
 
-    public func run() async throws {
-        let log = Logger(label: ClusterHelper.pluginName, factory: { _ in StderrLogHandler() })
-
-        let skipCNI = cni?.uppercased() == ClusterHelper.noCNIName
-        let cniManifest = try Self.snapshotCNIManifest(at: skipCNI ? nil : cni)
-
-        let containerSystemConfig: ContainerSystemConfig = try await ClientHealthCheck.loadContainerSystemConfig()
+    func plan(containerSystemConfig: ContainerSystemConfig, cniManifest: String?) throws -> (ClusterConfiguration, ClusterBootstrapper) {
         let fqdn = ClusterHelper.fqdn(for: name, domain: containerSystemConfig.dns.domain)
 
         // validate() has already bounded the total by ClusterConfiguration.maxWorkers.
@@ -111,68 +105,44 @@ public struct ClusterCreate: AsyncParsableCommand {
             fqdn: fqdn
         )
 
-        let isTTY = isatty(FileHandle.standardError.fileDescriptor) == 1
-        // TotalTasks include:
-        // start, kubeadm init, one per worker, wait, write kubeconfig.
-        let progressConfig = try ProgressConfig(
-            showSpinner: isTTY,
-            showTasks: true,
-            showItems: true,
-            ignoreSmallSize: true,
-            totalTasks: 4 + workerCount,
-            clearOnFinish: isTTY,
-            outputMode: isTTY ? .ansi : .plain
-        )
-
-        let progress = ProgressBar(config: progressConfig)
-        defer { progress.finish() }
-        progress.start()
-
+        let image = LinuxNodeProvisioner.ImageOptions(
+            image: nodeImage, scheme: registryFlags.scheme, maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads)
+        // ClusterConfiguration.make records the control plane first, followed by workers in group order.
         let controlPlane = try LinuxNodeProvisioner(
-            name: name,
-            clusterName: name,
-            roles: workerCount == 0 ? [StandardRoles.controlPlane, StandardRoles.worker] : [StandardRoles.controlPlane],
-            nodeImage: nodeImage,
-            cpus: resourceFlags.cpus,
-            memory: resourceFlags.memory,
-            registryScheme: registryFlags.scheme,
-            maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
-            remove: remove,
-            containerSystemConfig: containerSystemConfig,
-            fqdn: fqdn,
-            sharedImageStore: sharedImageStore
-        )
-        // Workers are numbered across groups.
+            node: configuration.nodes[0], cluster: configuration, image: image,
+            cpus: resourceFlags.cpus, memory: resourceFlags.memory, containerSystemConfig: containerSystemConfig)
         var workerNodes: [LinuxNodeProvisioner] = []
         for group in workers {
             for _ in 0..<group.count {
+                let node = configuration.nodes[workerNodes.count + 1]
                 workerNodes.append(
                     try LinuxNodeProvisioner(
-                        name: ClusterHelper.workerName(cluster: name, index: workerNodes.count + 1),
-                        clusterName: name,
-                        roles: [StandardRoles.worker],
-                        nodeImage: nodeImage,
-                        cpus: group.cpus.map(Double.init),
-                        memory: group.memory,
-                        registryScheme: registryFlags.scheme,
-                        maxConcurrentDownloads: imageFetchFlags.maxConcurrentDownloads,
-                        remove: remove,
-                        containerSystemConfig: containerSystemConfig,
-                        sharedImageStore: sharedImageStore
-                    ))
+                        node: node, cluster: configuration, image: image,
+                        cpus: group.cpus.map(Double.init), memory: group.memory, containerSystemConfig: containerSystemConfig))
             }
         }
 
         let clusterBootstrapper = ClusterBootstrapper(
-            name: name,
-            kubernetesVersion: configuration.kubernetesVersion,
-            cni: cni,
-            fqdn: fqdn,
-            sharedImageStore: sharedImageStore,
+            configuration: configuration,
             controlPlane: controlPlane,
             workers: workerNodes,
             cniManifest: cniManifest
         )
+
+        return (configuration, clusterBootstrapper)
+    }
+
+    public func run() async throws {
+        let log = Logger(label: ClusterHelper.pluginName, factory: { _ in StderrLogHandler() })
+
+        let skipCNI = cni?.uppercased() == ClusterHelper.noCNIName
+        let cniManifest = try Self.snapshotCNIManifest(at: skipCNI ? nil : cni)
+
+        let containerSystemConfig: ContainerSystemConfig = try await ClientHealthCheck.loadContainerSystemConfig()
+        let (configuration, clusterBootstrapper) = try plan(containerSystemConfig: containerSystemConfig, cniManifest: cniManifest)
+
+        let progress = try Self.startProgress(workerCount: clusterBootstrapper.workers.count)
+        defer { progress.finish() }
 
         // Record the cluster before provisioning. Fails `.exists` for a live duplicate and replaces stale records.
         let clusterClient = ClusterClient()
@@ -189,6 +159,27 @@ public struct ClusterCreate: AsyncParsableCommand {
         progress.finish()
         print(name)
     }
+
+    static func startProgress(workerCount: Int, terminal: FileHandle = .standardError) throws -> ProgressBar {
+        let isTTY = isatty(terminal.fileDescriptor) == 1
+        // TotalTasks include:
+        // start, kubeadm init, one per worker, wait, write kubeconfig.
+        let progressConfig = try ProgressConfig(
+            terminal: terminal,
+            showSpinner: isTTY,
+            showTasks: true,
+            showItems: true,
+            ignoreSmallSize: true,
+            totalTasks: 4 + workerCount,
+            clearOnFinish: isTTY,
+            outputMode: isTTY ? .ansi : .plain
+        )
+
+        let progress = ProgressBar(config: progressConfig)
+        progress.start()
+        return progress
+    }
+
     static func snapshotCNIManifest(
         at path: String?,
         inspect: (Int32, UnsafeMutablePointer<stat>) -> Int32 = { fstat($0, $1) },

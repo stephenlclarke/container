@@ -22,6 +22,7 @@ MATCHED_BUILD_DIRECTORY="${TEST_ROOT}/matched-swift-build"
 DRY_RUN="$(
     make -n \
         BUILD_CONFIGURATION=release \
+        CLUSTER_SHIM_BINARY="${TEST_ROOT}/cluster-shim" \
         STAGING_DIR="${TEST_ROOT}/staging/" \
         HOMEBREW_ARCHIVE="${TEST_ROOT}/container.tar.gz" \
         SWIFT_BUILD="/bin/sh -c 'printf %s ${MATCHED_BUILD_DIRECTORY}'" \

@@ -39,24 +39,28 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
     private let fqdn: String?
     private let sharedImageStore: Bool
 
-    /// - Parameters:
-    ///   - name: Name of this node. The control plane is named after the cluster;
-    ///     workers use `ClusterHelper.workerName(cluster:index:)`.
-    ///   - clusterName: The cluster this node belongs to.
+    /// Image settings shared by the control plane and all worker groups.
+    public struct ImageOptions: Sendable {
+        let image: String?
+        let scheme: String
+        let maxConcurrentDownloads: Int
+
+        public init(image: String? = nil, scheme: String = "https", maxConcurrentDownloads: Int = 3) {
+            self.image = image
+            self.scheme = scheme
+            self.maxConcurrentDownloads = maxConcurrentDownloads
+        }
+    }
+
     public init(
-        name: String,
-        clusterName: String,
-        roles: [String] = [StandardRoles.controlPlane],
-        nodeImage: String? = nil,
+        node: NodeConfiguration,
+        cluster: ClusterConfiguration,
+        image: ImageOptions = .init(),
         cpus: Double? = nil,
         memory: String? = nil,
-        registryScheme: String = "https",
-        maxConcurrentDownloads: Int = 3,
-        remove: Bool = false,
-        containerSystemConfig: ContainerSystemConfig,
-        fqdn: String? = nil,
-        sharedImageStore: Bool = false
+        containerSystemConfig: ContainerSystemConfig
     ) throws {
+        let roles = node.roles
         guard !roles.isEmpty else {
             throw ContainerizationError(.invalidArgument, message: "LinuxNode roles must not be empty")
         }
@@ -67,18 +71,18 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
                 .invalidArgument,
                 message: "LinuxNode roles contains unrecognized values: \(unrecognized.joined(separator: ", "))")
         }
-        self.name = name
-        self.clusterName = clusterName
+        self.name = node.name
+        self.clusterName = cluster.name
         self.roles = roles
-        self.nodeImage = nodeImage
+        self.nodeImage = image.image
         self.cpus = cpus
         self.memory = memory
-        self.registryScheme = registryScheme
-        self.maxConcurrentDownloads = maxConcurrentDownloads
-        self.remove = remove
+        self.registryScheme = image.scheme
+        self.maxConcurrentDownloads = image.maxConcurrentDownloads
+        self.remove = cluster.remove
         self.containerSystemConfig = containerSystemConfig
-        self.fqdn = fqdn
-        self.sharedImageStore = sharedImageStore
+        self.fqdn = roles.contains(StandardRoles.controlPlane) ? cluster.fqdn : nil
+        self.sharedImageStore = cluster.sharedImageStore
     }
 
     public func provision(log: Logger) async throws {
@@ -111,7 +115,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
             detach: true,
             dns: .init(domain: nil, nameservers: [], options: [], searchDomains: []),
             dnsDisabled: false,
-            entrypoint: "/bin/sh",
+            entrypoint: ClusterHelper.guest.shell,
             initImage: nil,
             kernel: nil,
             kernelArgs: [],
@@ -156,14 +160,16 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         var (config, kernel, initfs) = try await Utility.containerConfigFromFlags(
             id: name,
             image: resolvedImage,
-            arguments: ["-c", ClusterHelper.nodeEntrypointScript, "sh", "/sbin/init"],
+            arguments: ["-c", ClusterHelper.nodeEntrypointScript, "sh", ClusterHelper.guest.path("sbin/init")],
             process: processFlags,
             management: management,
             resource: updatedResource,
             registry: Flags.Registry(scheme: registryScheme),
             imageFetch: Flags.ImageFetch(maxConcurrentDownloads: maxConcurrentDownloads),
             containerSystemConfig: containerSystemConfig,
-            progressUpdate: { _ in },
+            progressUpdate: { _ in
+                // ClusterBootstrapper reports progress per node, including image preparation.
+            },
             log: log
         )
         config.maskedPaths = []
@@ -196,7 +202,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         }
     }
 
-    public func address(log: Logger) async throws -> String {
+    public func address(log _: Logger) async throws -> String {
         let client = ContainerClient()
         let snapshot = try await client.get(id: name)
         guard let ip = snapshot.networks.first?.ipv4Address?.address.description else {
@@ -205,23 +211,27 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         return ip
     }
 
+    static func joinArguments(controlPlaneEndpoint: String, token: String, caCertHash: String) -> [String] {
+        [
+            "join", controlPlaneEndpoint,
+            "--token", token,
+            "--discovery-token-ca-cert-hash", caCertHash,
+            "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors,
+            "--cri-socket", ClusterHelper.criEndpoint,
+        ]
+    }
+
     public func join(
         controlPlaneEndpoint: String,
         token: String,
         caCertHash: String,
-        log: Logger
+        log _: Logger
     ) async throws {
         let client = ContainerClient()
         let (code, output) = try await ClusterHelper.execCapture(
             containerId: name,
             executable: ClusterHelper.kubeadmPath,
-            arguments: [
-                "join", controlPlaneEndpoint,
-                "--token", token,
-                "--discovery-token-ca-cert-hash", caCertHash,
-                "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors,
-                "--cri-socket", "unix:///run/containerd/containerd.sock",
-            ],
+            arguments: Self.joinArguments(controlPlaneEndpoint: controlPlaneEndpoint, token: token, caCertHash: caCertHash),
             client: client)
         guard code == 0 else {
             throw ContainerizationError(.internalError, message: "kubeadm join failed on \(name): \(output)")
@@ -318,7 +328,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
         }
 
         let result = try await ClusterHelper.execCapture(
-            containerId: nodeID, executable: "/bin/sh",
+            containerId: nodeID, executable: ClusterHelper.guest.shell,
             arguments: ["-c", script], client: client)
         guard result.code == 0 else {
             throw ContainerizationError(.internalError, message: "node prep failed on \(nodeID): \(result.output)")
@@ -366,11 +376,11 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
     }
 
     static func iptablesSetupScript(
-        nftPath: String = "/usr/sbin/iptables-nft",
-        legacyPath: String = "/usr/sbin/iptables-legacy",
-        ip6LegacyPath: String = "/usr/sbin/ip6tables-legacy",
-        updateAlternativesPath: String = "/usr/bin/update-alternatives",
-        iptablesPath: String = "/usr/sbin/iptables"
+        nftPath: String = ClusterHelper.guest.path("usr/sbin/iptables-nft"),
+        legacyPath: String = ClusterHelper.guest.path("usr/sbin/iptables-legacy"),
+        ip6LegacyPath: String = ClusterHelper.guest.path("usr/sbin/ip6tables-legacy"),
+        updateAlternativesPath: String = ClusterHelper.guest.path("usr/bin/update-alternatives"),
+        iptablesPath: String = ClusterHelper.guest.path("usr/sbin/iptables")
     ) -> String {
         """
         if ! \(shellQuote(nftPath)) -t mangle -S >/dev/null 2>&1; then
