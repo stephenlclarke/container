@@ -141,22 +141,8 @@ public struct ClusterCreate: AsyncParsableCommand {
         let containerSystemConfig: ContainerSystemConfig = try await ClientHealthCheck.loadContainerSystemConfig()
         let (configuration, clusterBootstrapper) = try plan(containerSystemConfig: containerSystemConfig, cniManifest: cniManifest)
 
-        let isTTY = isatty(FileHandle.standardError.fileDescriptor) == 1
-        // TotalTasks include:
-        // start, kubeadm init, one per worker, wait, write kubeconfig.
-        let progressConfig = try ProgressConfig(
-            showSpinner: isTTY,
-            showTasks: true,
-            showItems: true,
-            ignoreSmallSize: true,
-            totalTasks: 4 + clusterBootstrapper.workers.count,
-            clearOnFinish: isTTY,
-            outputMode: isTTY ? .ansi : .plain
-        )
-
-        let progress = ProgressBar(config: progressConfig)
+        let progress = try Self.startProgress(workerCount: clusterBootstrapper.workers.count)
         defer { progress.finish() }
-        progress.start()
 
         // Record the cluster before provisioning. Fails `.exists` for a live duplicate and replaces stale records.
         let clusterClient = ClusterClient()
@@ -173,6 +159,27 @@ public struct ClusterCreate: AsyncParsableCommand {
         progress.finish()
         print(name)
     }
+
+    static func startProgress(workerCount: Int, terminal: FileHandle = .standardError) throws -> ProgressBar {
+        let isTTY = isatty(terminal.fileDescriptor) == 1
+        // TotalTasks include:
+        // start, kubeadm init, one per worker, wait, write kubeconfig.
+        let progressConfig = try ProgressConfig(
+            terminal: terminal,
+            showSpinner: isTTY,
+            showTasks: true,
+            showItems: true,
+            ignoreSmallSize: true,
+            totalTasks: 4 + workerCount,
+            clearOnFinish: isTTY,
+            outputMode: isTTY ? .ansi : .plain
+        )
+
+        let progress = ProgressBar(config: progressConfig)
+        progress.start()
+        return progress
+    }
+
     static func snapshotCNIManifest(
         at path: String?,
         inspect: (Int32, UnsafeMutablePointer<stat>) -> Int32 = { fstat($0, $1) },
