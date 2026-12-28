@@ -101,8 +101,17 @@ gh() {
         )
         self.assertEqual(
             workflow.count("if: steps.template_archive.outputs.available == 'true'"),
-            2,
+            1,
         )
+
+    def test_homebrew_does_not_repeat_common_ci_or_force_a_second_download(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("brew fetch", workflow)
+        self.assertIn("brew install --formula", workflow)
+        self.assertIn("if: steps.scope.outputs.heavy != 'true'", workflow)
+        self.assertNotIn('      - ".github/workflows/prebuilt-binaries.yml"', workflow)
+        self.assertIn("scripts/test_update_homebrew_formula.py",
+                      (ROOT / ".github/workflows/common.yml").read_text(encoding="utf-8"))
 
     def test_formula_smoke_test_is_service_state_independent(self) -> None:
         template = TEMPLATE.read_text(encoding="utf-8")
