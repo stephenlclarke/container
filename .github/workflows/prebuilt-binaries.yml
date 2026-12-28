@@ -26,6 +26,10 @@ on:
         description: Failed main Actions run ID to sign without building (leave empty for a new build)
         type: string
         required: false
+      signed_run:
+        description: Failed recovery run with a verified signed archive to publish only (also set recover_run)
+        type: string
+        required: false
   workflow_call:
 
 permissions:
@@ -48,6 +52,10 @@ jobs:
       number: ${{ steps.recovery.outputs.number || github.run_number }}
       artifact: ${{ steps.recovery.outputs.artifact }}
       digest: ${{ steps.recovery.outputs.digest }}
+      signed_id: ${{ steps.recovery.outputs.signed_id }}
+      signed_zip: ${{ steps.recovery.outputs.signed_zip }}
+      controller: ${{ steps.recovery.outputs.controller }}
+      tag: ${{ steps.recovery.outputs.tag }}
       source_checks: ${{ steps.previous.outputs.test }}
       protobuf_checked: ${{ steps.previous.outputs.style }}
       heavy: ${{ steps.filter.outputs.heavy }}
@@ -62,9 +70,10 @@ jobs:
 
       - name: Verify original main run and tested artefact
         id: recovery
-        if: inputs.recover_run != ''
+        if: inputs.recover_run != '' || inputs.signed_run != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED_RUN: ${{ inputs.signed_run }}
           RECOVER_RUN: ${{ inputs.recover_run }}
         shell: bash
         run: |
@@ -75,7 +84,7 @@ jobs:
           python3 -IB scripts/recover_prebuilt.py
 
       - name: Classify changed files
-        if: inputs.recover_run == ''
+        if: inputs.recover_run == '' && inputs.signed_run == ''
         id: filter
         shell: bash
         run: |
@@ -151,7 +160,7 @@ jobs:
 
   build:
     needs: changes
-    if: inputs.recover_run == '' && needs.changes.outputs.heavy == 'true' && github.ref_type == 'branch'
+    if: inputs.recover_run == '' && needs.changes.outputs.heavy == 'true' && inputs.signed_run == '' && github.ref_type == 'branch'
     uses: ./.github/workflows/common.yml
     permissions:
       contents: read
@@ -175,7 +184,7 @@ jobs:
     name: Sign tested products
     needs: [changes, build, tag_build]
     if: >-
-      !cancelled() && needs.changes.result == 'success' &&
+      !cancelled() && needs.changes.result == 'success' && inputs.signed_run == '' &&
       (needs.build.result == 'success' || needs.tag_build.result == 'success' ||
        (inputs.recover_run != '' && needs.changes.outputs.artifact != ''))
     runs-on: >-
@@ -545,28 +554,61 @@ jobs:
 
   publish:
     name: Publish verified archive
-    needs: [package, attest]
-    if: "!cancelled() && needs.package.result == 'success' && needs.attest.result == 'success'"
+    needs: [changes, package, attest]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      ((needs.package.result == 'success' && needs.attest.result == 'success') ||
+       (inputs.signed_run != '' && needs.changes.outputs.signed_id != ''))
     runs-on: >-
       ${{ github.repository == 'stephenlclarke/container' && github.ref == 'refs/heads/main'
       && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && fromJSON('["self-hosted","macOS","ARM64","container-only"]') || 'ubuntu-24.04' }}
     permissions:
       contents: write
+      actions: read
+      attestations: read
     env:
       BASH_ENV: /dev/null
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: inputs.signed_run == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.package.outputs.signed }}
           merge-multiple: true
           path: ${{ runner.temp }}
 
+      - name: Restore attested package without signing again
+        id: restored
+        if: inputs.signed_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_ID: ${{ needs.changes.outputs.signed_id }}
+          ZIP_SHA: ${{ needs.changes.outputs.signed_zip }}
+          CONTROLLER: ${{ needs.changes.outputs.controller }}
+          SIGNED_RUN: ${{ inputs.signed_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_NAME" == container-only-mbp && "$GITHUB_REF_PROTECTED" == true ]]
+          cd "$RUNNER_TEMP"
+          asset=container-homebrew-main-release-arm64.tar.gz
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARCHIVE_ID/zip" > signed.zip
+          echo "$ZIP_SHA  signed.zip" | shasum -a 256 -c -
+          unzip -o signed.zip "$asset" "$asset.sha256"
+          gh attestation verify "$asset" -R "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
+            --source-digest "$CONTROLLER" --deny-self-hosted-runners --format json \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/prebuilt-binaries.yml" > verified.json
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SIGNED_RUN/attempts/1"
+          jq -e --arg url "$url" 'any(.[].verificationResult.statement.predicate.runDetails.metadata; .invocationId == $url)' verified.json
+          digest=$(jq -er '.[0].verificationResult.statement.subject[0].digest.sha256' verified.json)
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          echo "digest=sha256:$digest" >> "$GITHUB_OUTPUT"
+
       - name: Verify signed download
         env:
-          ASSET: ${{ needs.package.outputs.asset }}
-          DIGEST: ${{ needs.package.outputs.digest }}
+          ASSET: ${{ needs.package.outputs.asset || 'container-homebrew-main-release-arm64.tar.gz' }}
+          DIGEST: ${{ needs.package.outputs.digest || steps.restored.outputs.digest }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -577,12 +619,13 @@ jobs:
       - name: Publish branch release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          ASSET: ${{ needs.package.outputs.asset }}
-          CONFIGURATION: ${{ needs.package.outputs.configuration }}
-          SOURCE_SHA: ${{ needs.package.outputs.source }}
+          ASSET: ${{ needs.package.outputs.asset || 'container-homebrew-main-release-arm64.tar.gz' }}
+          CONFIGURATION: ${{ needs.package.outputs.configuration || 'release' }}
+          SOURCE_SHA: ${{ needs.changes.outputs.source }}
+          SIGNING_SHA: ${{ needs.changes.outputs.controller || github.sha }}
           ORIGINAL_RUN: ${{ inputs.recover_run }}
-          RELEASE_NAME: ${{ needs.package.outputs.release_name }}
-          RELEASE_TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_NAME: ${{ needs.package.outputs.release_name || 'Homebrew main lane prebuilt' }}
+          RELEASE_TAG: ${{ needs.package.outputs.tag || needs.changes.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -612,14 +655,15 @@ jobs:
             printf 'Build configuration: %s\n\n' "${CONFIGURATION}"
             if [[ -n "${ORIGINAL_RUN:-}" ]]; then
               printf 'Recovered from https://github.com/%s/actions/runs/%s by workflow commit %s.\n\n' \
-                "$GITHUB_REPOSITORY" "$ORIGINAL_RUN" "$GITHUB_SHA"
+                "$GITHUB_REPOSITORY" "$ORIGINAL_RUN" "${SIGNING_SHA:-$GITHUB_SHA}"
             fi
             cat "$generated_notes"
           } > "$notes"
 
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" \
-              --target "$SOURCE_SHA" \
+            target=(--target "$SOURCE_SHA")
+            if [[ -n "$tag_target" ]]; then target=(--verify-tag); fi
+            gh release create "$RELEASE_TAG" "${target[@]}" \
               --title "${RELEASE_NAME}" \
               --notes-file "$notes" \
               --prerelease \

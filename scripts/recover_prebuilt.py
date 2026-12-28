@@ -38,7 +38,7 @@ def api(path):
     return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"], timeout=60))
 
 
-def select(run_id, run, jobs, artifacts):
+def validate_run(run_id, run):
     sha = run["head_sha"]
     if not (
         run["id"] == run_id and run["path"] == WORKFLOW
@@ -51,6 +51,11 @@ def select(run_id, run, jobs, artifacts):
     ):
         raise ValueError("Expected a failed main publication from the repository owner")
 
+    return sha
+
+
+def select(run_id, run, jobs, artifacts):
+    sha = validate_run(run_id, run)
     builds = [j for j in jobs if j["name"] == "build / Build and test the project"]
     if len(builds) != 1:
         raise ValueError("Expected one original build")
@@ -77,8 +82,7 @@ def select(run_id, run, jobs, artifacts):
     return dict(source=sha, number=run["run_number"], artifact=item["id"], digest=item["digest"][7:])
 
 
-def main():
-    value = os.environ["RECOVER_RUN"]
+def evidence(value):
     if not re.fullmatch("[1-9][0-9]{0,18}", value):
         raise ValueError("Expected a numeric Actions run ID")
     prefix = f"actions/runs/{value}"
@@ -87,11 +91,58 @@ def main():
     artifacts = api(f"{prefix}/artifacts?per_page=100")
     if jobs["total_count"] != len(jobs["jobs"]) or artifacts["total_count"] != len(artifacts["artifacts"]):
         raise ValueError("Incomplete run evidence")
-    result = select(int(value), run, jobs["jobs"], artifacts["artifacts"])
-    sha = result["source"]
+    sha = validate_run(int(value), run)
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, os.environ["GITHUB_SHA"]], check=True)
+    return run, jobs["jobs"], artifacts["artifacts"]
+
+
+def signed_retry(value, tag, result):
+    run, jobs, artifacts = evidence(value)
+    sha = run["head_sha"]
+    if run["event"] != "workflow_dispatch" or len(artifacts) != 1:
+        raise ValueError("Expected one signed archive from a recovery dispatch")
+
+    def successful(name):
+        matches = [j for j in jobs if j["name"] == name and j["conclusion"] == "success"
+                   and j["head_sha"] == sha and j["run_id"] == run["id"]]
+        if len(matches) != 1:
+            raise ValueError(f"Missing successful {name}")
+        return matches[0]
+
+    signer = successful("Sign tested products")
+    successful("Attest verified digest")
+    if signer["runner_name"] != "container-only-mbp":
+        raise ValueError("Unexpected signer")
+    item = artifacts[0]
+    if not (item["name"] == "signed-1" and not item["expired"] and item["size_in_bytes"] > 0
+            and item["workflow_run"]["id"] == run["id"] and item["workflow_run"]["head_sha"] == sha
+            and isinstance(item["id"], int) and item["id"] > 0
+            and re.fullmatch("sha256:[0-9a-f]{64}", item["digest"])):
+        raise ValueError("Invalid or expired signed archive")
+
+    # Dispatch inputs are absent from the run API. Require the original
+    # admission job's exact receipt before pairing two different runs.
+    job = successful("Detect Relevant Changes")
+    path = f"repos/{REPO}/actions/jobs/{job['id']}/logs"
+    log = subprocess.check_output(["gh", "api", path, "--allow-escape-sequences"], timeout=60)
+    receipt = f"Recovering {tag} from tested artefact {result['artifact']} ({result['digest']})"
+    if not any(line.endswith(b"Z " + receipt.encode()) for line in log.splitlines()):
+        raise ValueError("Signing run did not recover this tested archive")
+    return dict(signed_id=item["id"], signed_zip=item["digest"][7:], controller=sha, tag=tag)
+
+
+def main():
+    value = os.environ["RECOVER_RUN"]
+    result = select(int(value), *evidence(value))
+    sha = result["source"]
     tag = f"homebrew-main-{result['number']}-{sha[:12]}"
-    if api(f"git/matching-refs/tags/{tag}"):
+    refs = api(f"git/matching-refs/tags/{tag}")
+    retry = os.environ.get("SIGNED_RUN")
+    if retry:
+        if len(refs) != 1 or refs[0]["ref"] != f"refs/tags/{tag}" or refs[0]["object"]["sha"] != sha:
+            raise ValueError("Signed retry requires the exact original commit tag")
+        result.update(signed_retry(retry, tag, result))
+    elif refs:
         raise ValueError(f"Tag {tag} already exists. Verify the existing release instead")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         for key, val in result.items():
