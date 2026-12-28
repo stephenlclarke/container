@@ -27,6 +27,10 @@ from pathlib import Path
 NON_BUILD_PATTERNS = (
     "*.md", "docs/*", "Formula/*", ".github/workflows/docs.yml",
     ".github/workflows/homebrew.yml", ".github/workflows/sonar.yml",
+    ".github/workflows/prebuilt-binaries.yml",
+    "scripts/recover_prebuilt.py",
+    "scripts/test_recover_prebuilt.py",
+    "scripts/test_update_homebrew_formula.py",
     "scripts/classify-build-inputs.py", "scripts/test_classify_build_inputs.py",
 )
 PROTOBUF_INPUT_PATTERNS = (
@@ -35,7 +39,6 @@ PROTOBUF_INPUT_PATTERNS = (
     "Package.swift",
     "Package.resolved",
     ".github/workflows/common.yml",
-    ".github/workflows/prebuilt-binaries.yml",
     ".github/workflows/pr-build.yml",
     ".github/workflows/release.yml",
 )

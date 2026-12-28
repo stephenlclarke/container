@@ -43,6 +43,13 @@ class ClassifyBuildInputsTests(unittest.TestCase):
         self.assertEqual(classifier.classify(paths + ["Makefile"]), (True, False))
         self.assertEqual(classifier.classify(paths + ["Package.resolved"]), (True, True))
 
+    def test_publication_controls_do_not_compile_products(self) -> None:
+        paths = [".github/workflows/prebuilt-binaries.yml", "scripts/recover_prebuilt.py",
+                 "scripts/test_recover_prebuilt.py", "scripts/test_update_homebrew_formula.py"]
+        self.assertEqual(classifier.classify(paths), (False, False))
+        self.assertEqual(classifier.classify(paths + ["Sources/CLI.swift"]), (True, False))
+        self.assertEqual(classifier.classify(paths + ["Package.resolved"]), (True, True))
+
     def test_ordinary_source_change_skips_only_protobuf(self) -> None:
         self.assertEqual(
             classifier.classify(["Sources/ContainerAPIClient/Client.swift"]),
