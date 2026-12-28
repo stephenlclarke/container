@@ -43,7 +43,7 @@ jobs:
         with:
           spec: >-
             {"repo":"container","workflow":"homebrew.yml","prefix":"formula-checked-",
-             "checks":{"test":{"job":"Formula Syntax","labels":["macos-15"],
+             "checks":{"test":{"job":"Formula Syntax","labels":["xcode-27"],
              "steps":["Validate Ruby syntax","Validate immutable one-shot service",
              "Audit formula","Check retained template archive","Inspect formula","Record tested formula checkout"]}}}
 
@@ -51,7 +51,7 @@ jobs:
     name: Formula Syntax
     needs: previous
     if: "!cancelled() && needs.previous.outputs.verified != 'true'"
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - name: Checkout container
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
