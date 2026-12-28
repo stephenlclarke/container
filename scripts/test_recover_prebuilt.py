@@ -84,7 +84,31 @@ class RecoveryTests(unittest.TestCase):
             recovery.main()
         git.assert_called_once_with(["git", "merge-base", "--is-ancestor", SHA, "a"*40], check=True)
 
+    def test_signed_retry_requires_matching_run_and_receipt(self):
+        record = dict(self.run_info, event="workflow_dispatch")
+        jobs = [dict(self.build, id=123, name=name) for name in
+                ("Sign tested products", "Attest verified digest", "Detect Relevant Changes")]
+        archive = dict(self.archive, name="signed-1")
+        tag = "homebrew-main-389-bbbbbbbbbbbb"
+        result = self.select()
+        receipt = f"2026-12-28T01:01:01Z Recovering {tag} from tested artefact 200 ({result['digest']})"
+        with patch.object(recovery, "evidence", return_value=(record, jobs, [archive])), \
+             patch.object(subprocess, "check_output", return_value=receipt.encode()):
+            self.assertEqual(recovery.signed_retry("100", tag, result)["signed_id"], 200)
+            with self.assertRaisesRegex(ValueError, "did not recover"):
+                recovery.signed_retry("100", tag, dict(result, artifact=999))
+            archive["expired"] = True
+            with self.assertRaisesRegex(ValueError, "expired"):
+                recovery.signed_retry("100", tag, result)
+            jobs[1]["conclusion"] = "skipped"
+            with self.assertRaisesRegex(ValueError, "Missing successful"):
+                recovery.signed_retry("100", tag, result)
+
     def test_recovery_cannot_fall_back_to_build(self):
+        self.assertIn("inputs.signed_run == '' && github.ref_type == 'branch'", WORKFLOW)
+        self.assertIn("needs.changes.result == 'success' && inputs.signed_run == ''", WORKFLOW)
+        self.assertIn('--source-digest "$CONTROLLER" --deny-self-hosted-runners', WORKFLOW)
+        self.assertIn('.invocationId == $url', WORKFLOW)
         self.assertIn("if: inputs.recover_run == '' && needs.changes.outputs.heavy == 'true'", WORKFLOW)
         signer, rest = WORKFLOW.split("\n  package:\n", 1)[1].split("\n  attest:\n", 1)
         attester, publisher = rest.split("\n  publish:\n", 1)

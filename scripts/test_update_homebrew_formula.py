@@ -24,7 +24,7 @@ class UpdateHomebrewFormulaTests(unittest.TestCase):
         publish = textwrap.dedent(section.split("        run: |\n", 1)[1])
         # Exercise the job body with a file-backed release and no GitHub access.
         commands = r"""
-git() { test "$1" = ls-remote && printf '%s\trefs/tags/%s\n' "$SOURCE_SHA" "$RELEASE_TAG"; }
+git() { test "$1" = ls-remote && printf '%s\trefs/tags/%s\n' "${TAG_SHA:-$SOURCE_SHA}" "$RELEASE_TAG"; }
 gh() {
     case "$1 $2" in
         'api repos/stephenlclarke/container/releases/generate-notes') echo notes ;;
@@ -32,7 +32,7 @@ gh() {
             test -d published || return 1
             echo '{"isDraft": false, "isPrerelease": true}' ;;
         'release create')
-            test "$4:$5" = "--target:$SOURCE_SHA" || return 1
+            test "$4" = --verify-tag || return 1
             mkdir published || return 1
             cp "${@: -2:1}" "${@: -1}" published/ ;;
         'release download')
@@ -61,6 +61,10 @@ gh() {
                     ["bash", "-c", commands + publish], cwd=stage, env=env, capture_output=True,
                 ).returncode
 
+            env["TAG_SHA"] = "c" * 40
+            self.assertNotEqual(attempt(), 0)
+            self.assertFalse((stage / "published").exists())
+            del env["TAG_SHA"]
             self.assertEqual(attempt(), 0)
             self.assertEqual(attempt(), 0)
             asset.write_bytes(b"new signing timestamp")
