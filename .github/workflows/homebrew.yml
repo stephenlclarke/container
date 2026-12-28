@@ -8,6 +8,8 @@ on:
     paths:
       - "Formula/container.rb"
       - ".github/workflows/homebrew.yml"
+      - "scripts/classify-build-inputs.py"
+      - "scripts/test_classify_build_inputs.py"
   push:
     branches:
       - main
@@ -16,18 +18,51 @@ on:
     paths:
       - "Formula/container.rb"
       - ".github/workflows/homebrew.yml"
+      - "scripts/classify-build-inputs.py"
+      - "scripts/test_classify_build_inputs.py"
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: homebrew-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
+  previous:
+    name: Check formula evidence
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'stephenlclarke/container'
+    runs-on: ubuntu-24.04
+    outputs:
+      verified: ${{ steps.previous.outputs.test == 'true' || steps.previous.outputs.style == 'true' }}
+    steps:
+      - name: Verify PR formula checks on the merged tree
+        id: previous
+        uses: stephenlclarke/container-compose/.github/actions/verified-checks@06c993ec9149ab0210d54b62548cefb15084f405
+        with:
+          spec: >-
+            {"repo":"container","workflow":"homebrew.yml","prefix":"formula-checked-",
+             "checks":{"test":{"job":"Formula Syntax","labels":["xcode-27"],
+             "steps":["Validate Ruby syntax","Validate immutable one-shot service",
+             "Audit formula","Check retained template archive","Inspect formula","Record tested formula checkout"]},
+             "style":{"job":"Formula Syntax","labels":["self-hosted","macOS","ARM64","container-only"],
+             "runner":"container-only-mbp","steps":["Isolate Homebrew on the Mac","Validate Ruby syntax",
+             "Validate immutable one-shot service","Audit formula","Check retained template archive",
+             "Inspect formula","Record tested formula checkout"]}}}
+
   formula:
     name: Formula Syntax
-    runs-on: macos-26
+    needs: previous
+    if: "!cancelled() && needs.previous.outputs.verified != 'true'"
+    env:
+      BASH_ENV: /dev/null
+    runs-on: >-
+      ${{ github.repository == 'stephenlclarke/container' && github.event_name == 'pull_request'
+      && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+      && github.event.pull_request.user.login == github.repository_owner
+      && fromJSON('["self-hosted","macOS","ARM64","container-only"]') || 'xcode-27' }}
     steps:
       - name: Checkout container
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -53,7 +88,7 @@ jobs:
 
       - name: Test formula updater
         if: steps.scope.outputs.heavy != 'true'
-        run: python3 -m unittest discover scripts -p 'test_update_homebrew_formula.py'
+        run: python3 -B -m unittest scripts/test_update_homebrew_formula.py scripts/test_classify_build_inputs.py
 
       - name: Test package identity and cluster-shim admission
         if: steps.scope.outputs.heavy != 'true'
@@ -62,9 +97,39 @@ jobs:
       - name: Validate Ruby syntax
         run: ruby -c Formula/container.rb
 
+      # A separate prefix keeps tap trust, gems and caches out of the developer install.
+      - name: Isolate Homebrew on the Mac
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_NAME" = container-only-mbp
+          root=$(mktemp -d "${RUNNER_TEMP%/}/brew.XXXXXXXX")
+          root=$(cd "$root" && pwd -P)
+          mkdir -p "$root/home" "$root/brew"
+          git -C /opt/homebrew archive HEAD | tar xf - -C "$root/brew"
+          vendor="$root/brew/Library/Homebrew/vendor"
+          version=$(cat "$vendor/portable-ruby-version")
+          mkdir -p "$vendor/portable-ruby"
+          cp -R "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/$version" "$vendor/portable-ruby/"
+          ln -s "$version" "$vendor/portable-ruby/current"
+          cp -R /opt/homebrew/Library/Homebrew/vendor/bundle "$vendor/"
+          echo "$root/brew/bin" >> "$GITHUB_PATH"
+          {
+            echo "HOME=$root/home"
+            echo "XDG_CONFIG_HOME=$root/config"
+            echo "HOMEBREW_CACHE=$root/cache"
+            echo "HOMEBREW_LOGS=$root/logs"
+            echo "HOMEBREW_NO_AUTO_UPDATE=1"
+            echo "HOMEBREW_NO_ANALYTICS=1"
+          } >> "$GITHUB_ENV"
+
       - name: Tap local formula
         run: |
           set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            test "$(brew --prefix)" = "${HOME%/home}/brew"
+          fi
           brew tap stephenlclarke/container "${GITHUB_WORKSPACE}"
           brew trust --tap stephenlclarke/container
 
@@ -104,22 +169,40 @@ jobs:
               puts formula.stable.url
             '
           )"
-          if curl --fail --silent --show-error --location --head "${url}" >/dev/null; then
-            printf 'available=true\n' >> "${GITHUB_OUTPUT}"
-          else
-            printf 'available=false\n' >> "${GITHUB_OUTPUT}"
-            printf '::notice title=Retired template archive::%s\n' \
-              "Release retention removed ${url}; active generated formulae remain release-gated."
-          fi
+          status=$(curl -sSLI --retry 2 -o /dev/null -w '%{http_code}' "$url")
+          case "$status" in
+            200) echo 'available=true' >> "$GITHUB_OUTPUT" ;;
+            404|410)
+              echo 'available=false' >> "$GITHUB_OUTPUT"
+              echo "::notice title=Retired template archive::Release retention removed $url"
+              ;;
+            *) echo "::error::Archive check returned HTTP $status"; exit 1 ;;
+          esac
 
       - name: Install and test formula
         if: steps.template_archive.outputs.available == 'true'
         run: |
           set -euo pipefail
-          brew install --formula stephenlclarke/container/container
+          # Never execute the service-stopping post-install hook on the developer Mac.
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            brew install --skip-post-install --formula stephenlclarke/container/container
+          else
+            brew install --formula stephenlclarke/container/container
+          fi
           brew test stephenlclarke/container/container
 
       - name: Inspect formula
         run: |
           set -euo pipefail
           brew info --formula stephenlclarke/container/container
+
+      # A missing archive is an accepted retirement only after a definitive
+      # response. An available archive must also pass its install and test.
+      - name: Record tested formula checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: formula-checked-${{ github.sha }}
+          path: Formula/container.rb
+          if-no-files-found: error
+          retention-days: 14

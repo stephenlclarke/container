@@ -36,6 +36,13 @@ class ClassifyBuildInputsTests(unittest.TestCase):
             (False, False),
         )
 
+    def test_formula_checks_do_not_request_new_release_products(self) -> None:
+        paths = [".github/workflows/homebrew.yml", ".github/workflows/sonar.yml",
+                 "scripts/classify-build-inputs.py", "scripts/test_classify_build_inputs.py"]
+        self.assertEqual(classifier.classify(paths), (False, False))
+        self.assertEqual(classifier.classify(paths + ["Makefile"]), (True, False))
+        self.assertEqual(classifier.classify(paths + ["Package.resolved"]), (True, True))
+
     def test_ordinary_source_change_skips_only_protobuf(self) -> None:
         self.assertEqual(
             classifier.classify(["Sources/ContainerAPIClient/Client.swift"]),

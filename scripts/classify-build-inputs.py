@@ -24,7 +24,11 @@ import fnmatch
 from pathlib import Path
 
 
-NON_BUILD_PATTERNS = ("*.md", "docs/*", "Formula/*", ".github/workflows/docs.yml")
+NON_BUILD_PATTERNS = (
+    "*.md", "docs/*", "Formula/*", ".github/workflows/docs.yml",
+    ".github/workflows/homebrew.yml", ".github/workflows/sonar.yml",
+    "scripts/classify-build-inputs.py", "scripts/test_classify_build_inputs.py",
+)
 PROTOBUF_INPUT_PATTERNS = (
     "*.proto",
     "Protobuf.Makefile",
@@ -34,8 +38,6 @@ PROTOBUF_INPUT_PATTERNS = (
     ".github/workflows/prebuilt-binaries.yml",
     ".github/workflows/pr-build.yml",
     ".github/workflows/release.yml",
-    "scripts/classify-build-inputs.py",
-    "scripts/test_classify_build_inputs.py",
 )
 
 

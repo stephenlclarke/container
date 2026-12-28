@@ -11,7 +11,14 @@ on:
         required: true
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**', 'Formula/**', '.github/workflows/docs.yml']
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "Formula/**"
+      - ".github/workflows/docs.yml"
+      - ".github/workflows/homebrew.yml"
+      - "scripts/classify-build-inputs.py"
+      - "scripts/test_classify_build_inputs.py"
   workflow_dispatch:
 
 permissions:
