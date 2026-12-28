@@ -3,6 +3,10 @@ name: Build and test Container
 on:
   workflow_call:
     inputs:
+      source_checked:
+        description: Matching PR verified the workflow tools, formatting and packaging scripts
+        type: boolean
+        default: false
       check_protobuf:
         type: boolean
         default: false
@@ -70,14 +74,23 @@ jobs:
           [[ "$RUNNER_ARCH" == ARM64 ]]
           python3 -B Tools/StaticSDK/components.py --check cluster-shim journald gelf
           make restore-sdk SDK_ROOT="${BUILD_SCRATCH:-$RUNNER_TEMP}/sdk"
+
+      - name: Check workflow tools
+        if: "!inputs.source_checked"
+        run: |
           python3 -B -m unittest discover -s Tools/StaticSDK -p 'test_*.py'
           python3 -B -m unittest scripts/test_classify_build_inputs.py scripts/test_update_homebrew_formula.py
 
-      - name: Check formatting
+      - name: Install formatter for source or generated files
+        if: "!inputs.source_checked || inputs.check_protobuf"
         env:
           HAWKEYE_AUTO_INSTALL: "1"
         run: |
           ./scripts/install-hawkeye.sh
+
+      - name: Check formatting
+        if: "!inputs.source_checked"
+        run: |
           make fmt HAWKEYE=.local/bin/hawkeye
 
           if ! git diff --quiet -- . ; then
@@ -142,6 +155,8 @@ jobs:
 
       - name: Compile once and test the release binaries
         if: steps.profile.outputs.coverage_only != 'true'
+        env:
+          PACKAGING_TESTED: ${{ inputs.source_checked }}
         run: make test-release SDK_ROOT="${BUILD_SCRATCH:-$RUNNER_TEMP}/sdk" TESTED_DIR="${BUILD_SCRATCH:-$RUNNER_TEMP}/tested"
 
       - name: Analyze

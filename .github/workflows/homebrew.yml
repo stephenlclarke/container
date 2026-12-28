@@ -8,9 +8,6 @@ on:
     paths:
       - "Formula/container.rb"
       - ".github/workflows/homebrew.yml"
-      - ".github/workflows/prebuilt-binaries.yml"
-      - "scripts/test_update_homebrew_formula.py"
-      - "scripts/update-homebrew-formula.py"
   push:
     branches:
       - main
@@ -19,9 +16,6 @@ on:
     paths:
       - "Formula/container.rb"
       - ".github/workflows/homebrew.yml"
-      - ".github/workflows/prebuilt-binaries.yml"
-      - "scripts/test_update_homebrew_formula.py"
-      - "scripts/update-homebrew-formula.py"
 
 permissions:
   contents: read
@@ -37,11 +31,32 @@ jobs:
     steps:
       - name: Checkout container
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Common CI covers both scripts on code changes. A formula-only
+      # change deliberately skips common CI, so retain its updater tests.
+      - name: Determine whether common CI owns the script checks
+        id: scope
+        if: github.event_name != 'workflow_dispatch'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git diff --name-only --no-renames "$BASE_SHA" HEAD > "$RUNNER_TEMP/homebrew-inputs"
+            python3 scripts/classify-build-inputs.py "$RUNNER_TEMP/homebrew-inputs" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Test formula updater
+        if: steps.scope.outputs.heavy != 'true'
         run: python3 -m unittest discover scripts -p 'test_update_homebrew_formula.py'
 
       - name: Test package identity and cluster-shim admission
+        if: steps.scope.outputs.heavy != 'true'
         run: Tests/ScriptTests/TestVerifyDeveloperIDArchive.sh
 
       - name: Validate Ruby syntax
@@ -96,12 +111,6 @@ jobs:
             printf '::notice title=Retired template archive::%s\n' \
               "Release retention removed ${url}; active generated formulae remain release-gated."
           fi
-
-      - name: Fetch formula archive
-        if: steps.template_archive.outputs.available == 'true'
-        run: |
-          set -euo pipefail
-          brew fetch --formula --force stephenlclarke/container/container
 
       - name: Install and test formula
         if: steps.template_archive.outputs.available == 'true'
