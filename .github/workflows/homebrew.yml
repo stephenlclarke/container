@@ -35,7 +35,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'stephenlclarke/container'
     runs-on: ubuntu-24.04
     outputs:
-      verified: ${{ steps.previous.outputs.test }}
+      verified: ${{ steps.previous.outputs.test == 'true' || steps.previous.outputs.style == 'true' }}
     steps:
       - name: Verify PR formula checks on the merged tree
         id: previous
@@ -45,13 +45,24 @@ jobs:
             {"repo":"container","workflow":"homebrew.yml","prefix":"formula-checked-",
              "checks":{"test":{"job":"Formula Syntax","labels":["xcode-27"],
              "steps":["Validate Ruby syntax","Validate immutable one-shot service",
-             "Audit formula","Check retained template archive","Inspect formula","Record tested formula checkout"]}}}
+             "Audit formula","Check retained template archive","Inspect formula","Record tested formula checkout"]},
+             "style":{"job":"Formula Syntax","labels":["self-hosted","macOS","ARM64","container-only"],
+             "runner":"container-only-mbp","steps":["Isolate Homebrew on the Mac","Validate Ruby syntax",
+             "Validate immutable one-shot service","Audit formula","Check retained template archive",
+             "Inspect formula","Record tested formula checkout"]}}}
 
   formula:
     name: Formula Syntax
     needs: previous
     if: "!cancelled() && needs.previous.outputs.verified != 'true'"
-    runs-on: xcode-27
+    env:
+      BASH_ENV: /dev/null
+    runs-on: >-
+      ${{ github.repository == 'stephenlclarke/container' && github.event_name == 'pull_request'
+      && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+      && github.event.pull_request.user.login == github.repository_owner
+      && fromJSON('["self-hosted","macOS","ARM64","container-only"]') || 'xcode-27' }}
     steps:
       - name: Checkout container
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -86,9 +97,39 @@ jobs:
       - name: Validate Ruby syntax
         run: ruby -c Formula/container.rb
 
+      # A separate prefix keeps tap trust, gems and caches out of the developer install.
+      - name: Isolate Homebrew on the Mac
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_NAME" = container-only-mbp
+          root=$(mktemp -d "${RUNNER_TEMP%/}/brew.XXXXXXXX")
+          root=$(cd "$root" && pwd -P)
+          mkdir -p "$root/home" "$root/brew"
+          git -C /opt/homebrew archive HEAD | tar xf - -C "$root/brew"
+          vendor="$root/brew/Library/Homebrew/vendor"
+          version=$(cat "$vendor/portable-ruby-version")
+          mkdir -p "$vendor/portable-ruby"
+          cp -R "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/$version" "$vendor/portable-ruby/"
+          ln -s "$version" "$vendor/portable-ruby/current"
+          cp -R /opt/homebrew/Library/Homebrew/vendor/bundle "$vendor/"
+          echo "$root/brew/bin" >> "$GITHUB_PATH"
+          {
+            echo "HOME=$root/home"
+            echo "XDG_CONFIG_HOME=$root/config"
+            echo "HOMEBREW_CACHE=$root/cache"
+            echo "HOMEBREW_LOGS=$root/logs"
+            echo "HOMEBREW_NO_AUTO_UPDATE=1"
+            echo "HOMEBREW_NO_ANALYTICS=1"
+          } >> "$GITHUB_ENV"
+
       - name: Tap local formula
         run: |
           set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            test "$(brew --prefix)" = "${HOME%/home}/brew"
+          fi
           brew tap stephenlclarke/container "${GITHUB_WORKSPACE}"
           brew trust --tap stephenlclarke/container
 
@@ -142,7 +183,12 @@ jobs:
         if: steps.template_archive.outputs.available == 'true'
         run: |
           set -euo pipefail
-          brew install --formula stephenlclarke/container/container
+          # Never execute the service-stopping post-install hook on the developer Mac.
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            brew install --skip-post-install --formula stephenlclarke/container/container
+          else
+            brew install --formula stephenlclarke/container/container
+          fi
           brew test stephenlclarke/container/container
 
       - name: Inspect formula
