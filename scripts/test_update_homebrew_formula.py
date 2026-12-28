@@ -24,7 +24,7 @@ class UpdateHomebrewFormulaTests(unittest.TestCase):
         publish = textwrap.dedent(section.split("        run: |\n", 1)[1])
         # Exercise the job body with a file-backed release and no GitHub access.
         commands = r"""
-git() { test "$1" = ls-remote && printf '%s\trefs/tags/%s\n' "$GITHUB_SHA" "$RELEASE_TAG"; }
+git() { test "$1" = ls-remote && printf '%s\trefs/tags/%s\n' "$SOURCE_SHA" "$RELEASE_TAG"; }
 gh() {
     case "$1 $2" in
         'api repos/stephenlclarke/container/releases/generate-notes') echo notes ;;
@@ -32,6 +32,7 @@ gh() {
             test -d published || return 1
             echo '{"isDraft": false, "isPrerelease": true}' ;;
         'release create')
+            test "$4:$5" = "--target:$SOURCE_SHA" || return 1
             mkdir published || return 1
             cp "${@: -2:1}" "${@: -1}" published/ ;;
         'release download')
@@ -50,7 +51,7 @@ gh() {
             sidecar.write_text(f"{hashlib.sha256(payload).hexdigest()}  {asset.name}\n")
             env = {
                 "PATH": os.environ["PATH"], "TMPDIR": directory, "RUNNER_TEMP": directory,
-                "GITHUB_SHA": "a" * 40, "GITHUB_REF_NAME": "main",
+                "GITHUB_SHA": "a" * 40, "SOURCE_SHA": "b" * 40, "ORIGINAL_RUN": "100", "GITHUB_REF_NAME": "main",
                 "GITHUB_REPOSITORY": "stephenlclarke/container", "RELEASE_TAG": "fixture",
                 "RELEASE_NAME": "fixture", "CONFIGURATION": "release", "ASSET": asset.name,
             }

@@ -39,30 +39,15 @@ binary for its actual commit. Its embedded version must match that commit.
 
 ## Publish or recover
 
-A relevant push to main or a release branch starts **Prebuilt Binaries**.
-A numeric version tag uses the same pipeline with matching debug symbols
-and produces a draft installer release. Each run builds its own commit.
-The dedicated Mac handles the owner's signed PRs and protected main builds.
-It uses the pinned Xcode installation and the SSD when available. The main
-coverage job uploads its report to a separate Ubuntu scanner. The local
-runner has no signing or attestation permissions. GitHub-hosted Macs sign
-and attest the tested archive. Other refs use the hosted builder and must
-match the same SDK lock.
+A relevant push to protected main starts **Prebuilt Binaries**. The dedicated Apple silicon runner `container-only-mbp` builds, signs and publishes in separate jobs. It must be online with the pinned Xcode installation. A change limited to publication controls does not rebuild the product. Release branches and numeric installer tags retain their existing runner policy.
 
-1. The build job uploads a tar file after tests pass. The receipt binds all
-   13 executables to the commit and both locks. The job also returns the tar digest.
-2. The signer checks the digest and receipt before it loads the key. It signs
-   staged copies without stripping. It compares the payloads after giving
-   temporary copies identical ad hoc signatures. It verifies and attests
-   the branch archive and saves it with the checksum.
-3. The publisher downloads the signed archive by artefact ID. It checks the
-   release tag, downloads both published files and compares their bytes.
-   It refuses to overwrite a different release.
+1. The build uploads the tested tar and its digest. The receipt binds 13 executables to the source commit and both dependency locks.
+2. The signing job checks the archive, receipt and pinned components before importing the Developer ID certificate into a temporary keychain. It signs staged copies and compares their payloads with the tested binaries. It restores the original keychain list and verifies the signed archive. It cannot publish a release.
+3. A GitHub-hosted Linux job attests the signed digest. It needs no signing key or Mac. The publisher checks the downloaded archive against that digest. It creates a prerelease for the tested commit, then downloads and compares both assets. It never replaces an existing release.
 
-For a signing or publication failure, use **Re-run failed jobs** on that run.
-The tested tar is retained for 14 days. Retry the publisher alone when the
-signed archive is available. Start a new run if the artefacts have expired.
-Do not move an existing tag or replace an asset with different bytes.
+Use **Re-run failed jobs** on the same run first. A publication retry reuses the signed archive. For an older failed main build whose signing workflow cannot run, select **Prebuilt Binaries** on protected main and enter the original numeric Actions run ID in `recover_run`. For example, build #389 has run ID `52238724051`. Leaving the field empty requests a new build.
+
+Recovery requires the original successful MBP build from attempt 1, an unexpired tested archive, no signed archive and an unpublished tag. The archive is retained for 14 days. Recovery verifies its GitHub digest, checks out the original commit and reuses the original release number. The release tag identifies the tested source. GitHub provenance identifies the workflow commit that recovered it. Verify both when examining a recovered release. A missing or invalid input stops recovery without compiling.
 
 ## Refresh changed dependencies
 
