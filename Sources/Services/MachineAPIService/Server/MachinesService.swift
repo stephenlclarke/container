@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -614,8 +614,13 @@ public actor MachinesService {
         Self.removeMachineState(id: id, generation: generation, from: &self.machines)
     }
 
-    private nonisolated func bundlePath(id: String) throws -> FilePath {
-        guard let component = FilePath.Component(id) else {
+    /// The bundle directory for the machine `id`.
+    ///
+    /// `FilePath.Component` accepts `.` and `..`, so the kind has to be checked as well: `..` would
+    /// name the parent of the machines directory. It also truncates at a NUL instead of rejecting
+    /// it, so the component has to be the whole ID. This is internal so tests can reach it.
+    nonisolated func bundlePath(id: String) throws -> FilePath {
+        guard let component = FilePath.Component(id), component.kind == .regular, component.string == id else {
             throw ContainerizationError(
                 .invalidArgument,
                 message: "container machine ID \(id) is not a valid path component"

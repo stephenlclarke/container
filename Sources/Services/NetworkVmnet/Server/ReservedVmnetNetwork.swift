@@ -145,7 +145,9 @@ public final class ReservedVmnetNetwork: ContainerNetworkServer.Network {
 
         // set the IPv4 subnet
         if let ipv4Subnet {
-            let gateway = configuration.ipv4Gateway ?? IPv4Address(ipv4Subnet.lower.value + 1)
+            // Report unsupported IPv4 subnets before vmnet returns a generic failure.
+            try VmnetSubnetRules.validate(ipv4Subnet)
+            let gateway = configuration.ipv4Gateway ?? VmnetSubnetRules.hostAddress(of: ipv4Subnet)
             var gatewayAddr = in_addr()
             inet_pton(AF_INET, gateway.description, &gatewayAddr)
             let mask = IPv4Address(ipv4Subnet.prefix.prefixMask32)

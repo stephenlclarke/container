@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -57,7 +57,6 @@ struct BuildCommandTests {
 
         #expect(
             arguments == [
-                "--debug",
                 "--vsock",
                 "--dns-nameserver",
                 "127.0.0.1",
@@ -82,7 +81,6 @@ struct BuildCommandTests {
 
         #expect(
             arguments == [
-                "--debug",
                 "--vsock",
                 "--dns-nameserver",
                 "127.0.0.1",

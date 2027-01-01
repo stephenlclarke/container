@@ -249,9 +249,7 @@ extension ClientImage {
         let locallyBuiltImage = try {
             // Check if we have an image whose index descriptor contains the image name
             // as an annotation. Prefer this in all cases, since these are locally built images.
-            let r = try Reference.parse(reference)
-            r.normalize()
-            let withDefaultTag = r.description
+            let withDefaultTag = try annotatedLookupName(for: reference)
 
             let localImageMatches = all.filter { $0.description.nameFromAnnotation() == withDefaultTag }
             guard localImageMatches.count > 1 else {
@@ -359,6 +357,18 @@ extension ClientImage {
             return nil
         }
         return all.first { $0.digest == digest }
+    }
+
+    /// The name annotation that `get(reference:)` matches a stored image against.
+    static func annotatedLookupName(for reference: String) throws -> String {
+        let r = try Reference.parse(reference)
+        r.normalize()
+        return r.description
+    }
+
+    /// The store keys that `get(reference:)` matches a stored image against.
+    static func storedLookupNames(for reference: String, containerSystemConfig: ContainerSystemConfig) throws -> Set<String> {
+        [reference, try normalizeReference(reference, containerSystemConfig: containerSystemConfig)]
     }
 
     public static func pull(

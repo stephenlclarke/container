@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -104,7 +104,7 @@ extension BuildOptions {
         let forwarding = try BuildSSHForwarding.resolve(values: ssh)
         let options = Builder.StartOptions(
             cpus: cpus, memory: memory, dns: dns, ssh: forwarding,
-            id: id, containerSystemConfig: containerSystemConfig)
+            id: id, containerSystemConfig: containerSystemConfig, debug: logOptions.debug)
         return (options, forwarding)
     }
 

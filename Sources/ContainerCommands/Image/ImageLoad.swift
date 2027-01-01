@@ -16,6 +16,7 @@
 
 import ArgumentParser
 import ContainerAPIClient
+import ContainerPersistence
 import Containerization
 import ContainerizationError
 import ContainerizationOS
@@ -73,10 +74,18 @@ extension Application {
                 resolvedPath = FilePath(tempFile.path())
             }
 
-            try await Self.load(from: resolvedPath, force: force, log: log)
+            let containerSystemConfig = try await ClientHealthCheck.loadContainerSystemConfig()
+            try await Self.load(from: resolvedPath, force: force, containerSystemConfig: containerSystemConfig, log: log)
         }
 
-        static func load(from path: FilePath, force: Bool = false, log: Logger) async throws {
+        static func load(
+            from path: FilePath,
+            force: Bool = false,
+            containerSystemConfig: ContainerSystemConfig,
+            log: Logger
+        ) async throws {
+            try checkInfraImages(in: path, containerSystemConfig: containerSystemConfig, log: log)
+
             let progressConfig = try ProgressConfig(
                 showTasks: true,
                 showItems: true,
@@ -139,6 +148,29 @@ extension Application {
             while let chunk = try input.read(upToCount: bufferSize), !chunk.isEmpty {
                 try output.write(contentsOf: chunk)
             }
+        }
+
+        /// Refuses archives that would replace the image every container VM boots from,
+        /// or the builder image. Debug builds allow it so `scripts/install-init.sh` can
+        /// install a locally built init image for the integration tests.
+        static func checkInfraImages(
+            in path: FilePath,
+            containerSystemConfig: ContainerSystemConfig,
+            log: Logger
+        ) throws {
+            let names = try OCIImageArchive.imageNames(in: URL(filePath: path.string))
+            let replaced = try Utility.infraImages(replacedBy: names, containerSystemConfig: containerSystemConfig)
+            guard !replaced.isEmpty else {
+                return
+            }
+            #if DEBUG
+            log.warning("replacing container system image", metadata: ["images": "\(replaced)"])
+            #else
+            throw ContainerizationError(
+                .invalidArgument,
+                message: "cannot load archive: it would replace \(replaced.joined(separator: ", ")), which is reserved for container system images"
+            )
+            #endif
         }
     }
 }

@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -1321,6 +1321,8 @@ private struct EngineSandboxAuthorityFixture {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("engine-authority-\(UUID())")
         sandboxRoot = root.appendingPathComponent("sandbox")
+        try FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         workloadRoot = root.appendingPathComponent("workload")
         sandboxConfiguration = EngineLinuxSandboxRuntimeConfigurationV1(
             path: sandboxRoot,

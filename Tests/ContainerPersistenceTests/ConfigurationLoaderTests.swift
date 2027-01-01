@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -83,6 +83,24 @@ struct ConfigurationLoaderTests {
             )
             #expect(config.build.rosetta == false)
             #expect(config.registry.domain == "foo.bar")
+        }
+    }
+
+    @Test func buildDebugIsOffByDefaultAndCanBeEnabled() async throws {
+        try await TemporaryStorage.withTempDir { tempDir in
+            let absent = tempDir.appending("absent.toml")
+            let off = tempDir.appending("off.toml")
+            let on = tempDir.appending("on.toml")
+            try Self.writeToml("[build]\nrosetta = false\n", to: off)
+            try Self.writeToml("[build]\ndebug = true\n", to: on)
+
+            let defaults: ContainerSystemConfig = try await ConfigurationLoader.load(configurationFiles: [absent])
+            let unset: ContainerSystemConfig = try await ConfigurationLoader.load(configurationFiles: [off])
+            let enabled: ContainerSystemConfig = try await ConfigurationLoader.load(configurationFiles: [on])
+            #expect(BuildConfig.defaultDebug == false)
+            #expect(defaults.build.debug == false)
+            #expect(unset.build.debug == false)
+            #expect(enabled.build.debug == true)
         }
     }
 

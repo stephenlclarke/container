@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -6350,7 +6350,7 @@ public actor ContainersService {
     }
 
     static func containerPath(root: URL, id: String) throws -> URL {
-        guard let component = FilePath.Component(id), case .regular = component.kind else {
+        guard let component = FilePath.Component(id), component.kind == .regular, component.string == id else {
             throw ContainerizationError(
                 .invalidArgument,
                 message: "container ID \(id) is not a valid path component"

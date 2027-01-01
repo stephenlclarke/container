@@ -559,14 +559,25 @@ Lists containers. By default only running containers are shown. Output can be fo
 **Usage**
 
 ```bash
-container list [--all] [--format <format>] [--quiet] [--debug]
+container list [--all] [--label <label> ...] [--format <format>] [--quiet] [--debug]
 ```
 
 **Options**
 
 *   `-a, --all`: Include containers that are not running
+*   `-l, --label <label>`: Filter output based on labels provided (format: `key` or `key=value`)
 *   `--format <format>`: Format of the output (values: json, table, yaml, toml; default: table)
 *   `-q, --quiet`: Only output the container ID
+
+**Examples**
+
+```bash
+# list running containers with a specific label value
+container ls --label environment=production
+
+# list all containers with a specific label present
+container ls -a -l sandbox
+```
 
 ### `container exec`
 
@@ -628,7 +639,7 @@ container commit mycontainer myimage:latest
 
 ### `container export`
 
-Exports a container's filesystem as a tar archive. For running containers, export automatically takes a runtime snapshot to preserve consistency. If no output file is specified, the tar stream is written to stdout.
+Exports a container's filesystem as a tar archive. For running containers, export automatically takes a runtime snapshot to preserve consistency. If no output file is specified, the tar stream is written to stdout. An existing file is replaced, and an existing directory fails with an error.
 
 **Usage**
 
@@ -902,12 +913,12 @@ container image push [--scheme <scheme>] [--progress <type>] [--arch <arch>] [--
 
 ### `container image save`
 
-Saves an image to a tar archive on disk. Useful for exporting images for offline transport.
+Saves an image to a tar archive. Useful for exporting images for offline transport. If no output file is specified, the tar stream is written to stdout.
 
 **Usage**
 
 ```bash
-container image save [--arch <arch>] [--os <os>] --output <output> [--platform <platform>] [--debug] <references> ...
+container image save [--arch <arch>] [--os <os>] [--output <output>] [--platform <platform>] [--debug] <references> ...
 ```
 
 **Arguments**
@@ -918,23 +929,43 @@ container image save [--arch <arch>] [--os <os>] --output <output> [--platform <
 
 *   `-a, --arch <arch>`: Architecture for the saved image
 *   `--os <os>`: OS for the saved image
-*   `-o, --output <output>`: Pathname for the saved image
+*   `-o, --output <output>`: Pathname for the saved image (defaults to stdout)
 *   `--platform <platform>`: Platform for the saved image (format: os/arch[/variant], takes precedence over --os and --arch)
+
+**Examples**
+
+```bash
+# save an image to a file
+container image save -o myimage.tar myimage:latest
+
+# save to stdout and pipe to another tool
+container image save myimage:latest > myimage.tar
+```
 
 ### `container image load`
 
-Loads images from a tar archive created by `image save`. Specify the tar file with `--input`.
+Loads images from a tar archive created by `image save`. If no input file is specified, the archive is read from stdin.
 
 **Usage**
 
 ```bash
-container image load --input <input> [--force] [--debug]
+container image load [--input <input>] [--force] [--debug]
 ```
 
 **Options**
 
-*   `-i, --input <input>`: Path to the image tar archive
+*   `-i, --input <input>`: Path to the image tar archive (defaults to stdin)
 *   `-f, --force`: Load images even if invalid member files are detected
+
+**Examples**
+
+```bash
+# load images from a file
+container image load -i myimage.tar
+
+# load images from stdin
+container image load < myimage.tar
+```
 
 ### `container image tag`
 
@@ -1031,6 +1062,7 @@ container builder start [--builder <name>] [--cpus <cpus>] [--memory <memory>] [
 *   `--dns-domain <domain>`: Default DNS domain
 *   `--dns-option <option>`: DNS options
 *   `--dns-search <domain>`: DNS search domains
+*   `--debug`: Enable debug output, and run the builder with debug logging and with debug and profiling endpoints (pprof on port 10000, BuildKit on port 10001) that are reachable at the builder's address without authentication. A builder that is running with a different debug setting is recreated, which stops any build in progress. The `[build] debug` setting enables it too.
 
 ### `container builder status`
 
@@ -1202,17 +1234,20 @@ container volume create [--label <label> ...] [--opt <opt> ...] [-s <s>] [--debu
 Driver options are passed with `--opt key=value`. The following options are supported for the default `local` driver:
 
 *   `size=<value>`: Volume size with optional unit suffix (K, M, G, T, P). Minimum 1 MiB. Equivalent to `-s`; if `-s` is also specified, `-s` takes precedence.
-*   `journal=<mode>[:<size>]`: Configure ext4 journaling on the volume. `<mode>` must be one of:
-    *   `ordered` — journals metadata only; data is written to disk before its metadata is committed (default kernel behavior, good balance of safety and performance)
+*   `journal=<mode>[:<size>]`: Set the ext4 journal mode for the volume. Volumes are journaled with `ordered` mode by default. `<mode>` must be one of:
+    *   `ordered` — journals metadata only; data is written to disk before its metadata is committed (the default, and the default kernel behavior; a good balance of safety and performance)
     *   `writeback` — journals metadata only; data ordering relative to metadata commits is not guaranteed (fastest, least safe)
     *   `journal` — journals both metadata and data (safest, highest write amplification)
+    *   `none` — no journaling at all; the volume's contents aren't protected against an unclean host shutdown
 
-    An optional `:<size>` suffix sets the journal size (same unit suffixes as `size`). If omitted, the kernel selects a default journal size.
+    An optional `:<size>` suffix sets the journal size (same unit suffixes as `size`). If omitted, the kernel selects a default journal size. The `none` mode doesn't accept a size.
+
+    The journal mode is fixed when the volume is created: changing this option later has no effect on an existing volume, and volumes created by earlier releases have no journal.
 
 **Examples**
 
 ```bash
-# create a volume with ordered journaling
+# create a volume with ordered journaling (the default)
 container volume create --opt journal=ordered myvolume
 
 # create a volume with writeback journaling and a 64 MiB journal
@@ -1220,6 +1255,9 @@ container volume create --opt journal=writeback:64m myvolume
 
 # create a volume with full data journaling and an explicit volume size
 container volume create --opt journal=journal --opt size=10g myvolume
+
+# create a volume without journaling
+container volume create --opt journal=none myvolume
 ```
 
 **Anonymous Volumes**
@@ -1262,17 +1300,17 @@ container volume delete --all
 
 ### `container volume prune`
 
-Removes all volumes that have no container references. This includes volumes that are not attached to any running or stopped containers. The command reports the actual disk space reclaimed after deletion.
+Removes unused volumes to reclaim disk space. By default, only removes anonymous volumes with no container references. Use `-a` or `--all` to remove all volumes not attached to any running or stopped container, including named volumes. The command reports the actual disk space reclaimed after deletion.
 
 **Usage**
 
 ```bash
-container volume prune [--debug]
+container volume prune [--all] [--debug]
 ```
 
 **Options**
 
-No options.
+*   `-a, --all`: Remove all unused volumes, not just anonymous ones
 
 ### `container volume list (ls)`
 
@@ -1591,7 +1629,7 @@ container machine logs [--boot] [--follow] [-n <n>] [--debug] [<id>]
 **Options**
 
 *   `--boot`: Display the boot log for the container machine instead of stdio
-*   `-f, --follow`: Follow log output
+*   `-f, --follow`: Follow log output. If the log is empty, waits for output instead of exiting
 *   `-n <n>`: Number of lines to show from the end of the logs. If not provided this will print all of the logs
 
 ### `container machine stop`

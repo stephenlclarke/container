@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -71,7 +71,7 @@ struct BuilderStart: AsyncParsableCommand {
         try await Builder.start(
             options: .init(
                 cpus: cpus, memory: memory, dns: dns,
-                id: try Builder.containerId(for: builder), containerSystemConfig: containerSystemConfig),
+                id: try Builder.containerId(for: builder), containerSystemConfig: containerSystemConfig, debug: logOptions.debug),
             log: log,
             progressUpdate: progress.handler
         )

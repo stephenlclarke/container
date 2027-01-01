@@ -75,7 +75,7 @@ struct PathUtilsTests {
         #expect(path == FilePath("/usr/local"))
     }
 
-    @Test func testNewDirectoryIsExcludedAndExistingChoiceIsKept() throws {
+    @Test func testNewDirectoryIsExcludedAndExistingChoiceIsKept() async throws {
         let parent = FileManager.default.temporaryDirectory
             .appendingPathComponent("container-backup-exclusion-\(UUID().uuidString)", isDirectory: true)
         let snapshots = parent.appendingPathComponent("snapshots", isDirectory: true)
@@ -88,25 +88,43 @@ struct PathUtilsTests {
             atPath: snapshots.appendingPathComponent("snapshot").path,
             contents: Data("sparse".utf8)
         )
-        #expect(try Self.isExcludedFromBackup(snapshots))
+        #expect(try await Self.waitForExcludedFromBackup(snapshots, equals: true))
+        #expect(try await Self.waitForExcludedFromBackup(volumes, equals: false))
+
         var included = URLResourceValues()
         included.isExcludedFromBackup = false
-        var mutableVolumes = volumes
-        try mutableVolumes.setResourceValues(included)
-        let excludedBeforeRecreation = try Self.isExcludedFromBackup(volumes)
-        try #require(!excludedBeforeRecreation)
+        var mutableSnapshots = snapshots
+        try mutableSnapshots.setResourceValues(included)
+        // The change is applied after the call returns. Wait for it, so that what follows starts from a settled
+        // state and the next call is what is being tested.
+        #expect(try await Self.waitForExcludedFromBackup(snapshots, equals: false))
 
-        // Reopening either directory must preserve its existing backup policy.
-        try PathUtils.createDirectoryExcludingFromBackup(volumes)
         try PathUtils.createDirectoryExcludingFromBackup(snapshots)
-        #expect(try !Self.isExcludedFromBackup(volumes))
-        #expect(try Self.isExcludedFromBackup(snapshots))
+        // A change that this call wrongly made would also arrive late, so give it time to show before checking.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try !Self.isExcludedFromBackup(snapshots))
     }
 
     private static func isExcludedFromBackup(_ url: URL) throws -> Bool {
-        // Read from disk rather than the URL's cached value after changing the flag.
-        let freshURL = URL(fileURLWithPath: url.path, isDirectory: true)
-        let values = try freshURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        // Foundation can cache resource values on a URL. Read through a new one, so that waiting for a change
+        // can't keep seeing the first answer.
+        let uncached = URL(fileURLWithPath: url.path, isDirectory: true)
+        let values = try uncached.resourceValues(forKeys: [.isExcludedFromBackupKey])
         return values.isExcludedFromBackup == true
+    }
+
+    /// Whether the backup exclusion of `url` becomes `expected` within five seconds.
+    ///
+    /// Setting the exclusion returns before it is applied, so a read straight after a write can still see the old
+    /// value, especially while other tests are running.
+    private static func waitForExcludedFromBackup(_ url: URL, equals expected: Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try isExcludedFromBackup(url) != expected {
+            guard ContinuousClock.now < deadline else {
+                return false
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return true
     }
 }

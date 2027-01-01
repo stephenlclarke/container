@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
 //===----------------------------------------------------------------------===//
-// Copyright © 2025-2026 Apple Inc. and the container project authors.
+// Copyright © 2025-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -251,6 +251,7 @@ let package = Package(
         .testTarget(
             name: "ContainerBuildTests",
             dependencies: [
+                "ContainerResource",
                 .product(name: "ContainerizationOCI", package: "containerization"),
                 .product(name: "GRPCCore", package: "grpc-swift-2"),
                 "ContainerPersistence",
@@ -268,6 +269,7 @@ let package = Package(
                 "ContainerCommands",
                 "ContainerXPC",
                 "ContainerResource",
+                .product(name: "SystemPackage", package: "swift-system"),
             ]
         ),
         .testTarget(
@@ -765,6 +767,8 @@ let package = Package(
                 .product(name: "ContainerEngineRuntimeSPI", package: "container-engine-api"),
                 .product(name: "Containerization", package: "containerization"),
                 .product(name: "ContainerizationExtras", package: "containerization"),
+                .product(name: "ContainerizationEXT4", package: "containerization"),
+                .product(name: "SystemPackage", package: "swift-system"),
                 "ContainerAPIService",
                 "ContainerResource",
             ]
@@ -1064,14 +1068,17 @@ let package = Package(
         .testTarget(
             name: "MachineAPIServiceTests",
             dependencies: [
+                .product(name: "Containerization", package: "containerization"),
+                .product(name: "Logging", package: "swift-log"),
+                .product(name: "SystemPackage", package: "swift-system"),
+                "ContainerTestSupport",
+                "MachineAPIService",
                 .product(name: "ContainerizationEXT4", package: "containerization"),
                 .product(name: "ContainerizationExtras", package: "containerization"),
                 .product(name: "ContainerizationOCI", package: "containerization"),
-                .product(name: "SystemPackage", package: "swift-system"),
                 "ContainerPersistence",
                 "ContainerResource",
                 "MachineAPIClient",
-                "MachineAPIService",
             ]
         ),
         .testTarget(name: "ContainerBuilderPluginTests", dependencies: ["container-builder"]),

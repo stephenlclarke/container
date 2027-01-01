@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -34,17 +34,19 @@ extension Builder {
         let memory: String?
         let dns: ContainerConfiguration.DNSConfiguration
         let ssh: BuildSSHForwarding?
+        package let debug: Bool
         package let id: String
         let containerSystemConfig: ContainerSystemConfig
 
         public init(
             cpus: Int64?, memory: String?, dns: Flags.DNS, ssh: BuildSSHForwarding? = nil,
-            id: String, containerSystemConfig: ContainerSystemConfig
+            id: String, containerSystemConfig: ContainerSystemConfig, debug: Bool = false
         ) {
             self.cpus = cpus
             self.memory = memory
             self.dns = Utility.dnsConfiguration(from: dns, defaults: containerSystemConfig.container.dns)
             self.ssh = ssh
+            self.debug = debug || containerSystemConfig.build.debug
             self.id = id
             self.containerSystemConfig = containerSystemConfig
         }
@@ -61,6 +63,7 @@ extension Builder {
             let sshSocketMounts = ssh?.socketMounts ?? []
             let useRosetta = containerSystemConfig.build.rosetta
             let shimArguments = Builder.shimArguments(
+                debug: debug,
                 useRosetta: useRosetta,
                 dnsDomain: dns.domain,
                 dnsSearchDomains: dns.searchDomains,
@@ -116,6 +119,13 @@ extension Builder {
         }
     }
 
+    /// Whether a builder was started with debug, judging by the shim arguments it was started with.
+    static func debugEnabled(inShimArguments arguments: [String]) -> Bool {
+        arguments.contains("--debug")
+    }
+
+    /// Starts the builder, or reuses a builder that is already running with the same configuration.
+    /// Changing debug settings recreates the builder and stops any current build.
     public static func start(
         options: StartOptions,
         log: Logger,
@@ -124,6 +134,7 @@ extension Builder {
         let containerSystemConfig = options.containerSystemConfig
         let builderContainerId = options.id
         let dns = options.dns
+        let debug = options.debug
         let enableSSHForwarding = options.ssh?.isEnabled == true
         let sshSocketMounts = options.ssh?.socketMounts ?? []
         guard ManagedContainer.nameValid(builderContainerId) else {
@@ -197,11 +208,13 @@ extension Builder {
                 enableSSHForwarding
                 && existingSSHAuthSocketPath != targetSSHSocketLabelValue
             let dnsChanged = Self.dnsConfigurationChanged(existing: existingDNS, desired: dns)
+            let debugChanged =
+                Self.debugEnabled(inShimArguments: existingContainer.configuration.initProcess.arguments) != debug
 
             switch existingContainer.status {
             case .running:
-                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged else {
-                    // If image, mem, cpu, env, SSH, and DNS are compatible, continue using the existing builder.
+                guard imageChanged || cpuChanged || memChanged || envChanged || dnsChanged || sshChanged || debugChanged else {
+                    // If image, mem, cpu, env, DNS, SSH and debug are the same, continue using the existing builder
                     return
                 }
                 // If they changed, stop and delete the existing builder
@@ -210,7 +223,7 @@ extension Builder {
             case .stopped:
                 // If the builder is stopped and matches our requirements, start it
                 // Otherwise, delete it and create a new one
-                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged else {
+                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged || debugChanged else {
                     try await startBuildKit(
                         client: client,
                         id: existingContainer.id,
@@ -224,7 +237,7 @@ extension Builder {
                 // A paused builder is still the existing workload. Resume it
                 // before reuse or replacement so lifecycle operations remain explicit.
                 try await client.unpause(id: existingContainer.id)
-                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged else {
+                guard imageChanged || cpuChanged || memChanged || envChanged || sshChanged || dnsChanged || debugChanged else {
                     return
                 }
                 try await client.stop(id: existingContainer.id)
@@ -237,6 +250,10 @@ extension Builder {
             case .unknown:
                 break
             }
+        }
+
+        if debug {
+            log.warning("builder debug is on: its pprof (port 10000) and BuildKit debug (port 10001) endpoints are reachable at the builder's address without authentication")
         }
 
         let image = try await ClientImage.fetch(
@@ -309,18 +326,26 @@ extension Builder {
         log.debug("starting BuildKit and BuildKit-shim")
     }
 
+    /// The arguments for `container-builder-shim`.
+    ///
+    /// Debug turns on debug logging for the shim and BuildKit, and debug and profiling endpoints
+    /// (pprof on port 10000, BuildKit's debug address on port 10001) that are reachable at the
+    /// builder's address without authentication.
     static func shimArguments(
+        debug: Bool = false,
         useRosetta: Bool,
-        dnsDomain: String?,
-        dnsSearchDomains: [String],
-        dnsOptions: [String]
+        dnsDomain: String? = nil,
+        dnsSearchDomains: [String] = [],
+        dnsOptions: [String] = []
     ) -> [String] {
         var arguments = [
-            "--debug",
             "--vsock",
             "--dns-nameserver",
             DNSProxyProtocol.guestAddress,
         ]
+        if debug {
+            arguments.insert("--debug", at: 0)
+        }
         if !useRosetta {
             arguments.append("--enable-qemu")
         }

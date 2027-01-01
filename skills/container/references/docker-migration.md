@@ -18,6 +18,7 @@ spelling.
 | `docker logs` | `container logs` | |
 | `docker cp` | `container copy` / `cp` | `container:path` on either side |
 | `docker export` | `container export` | |
+| `docker commit` | `container commit <id> <reference>` | no `--author`, `--change`, or `--message`; a running container is snapshotted, not paused |
 | `docker inspect` | `container inspect` | IP for default/custom networks |
 | `docker stats` | `container stats` | |
 | `docker ps` | `container list` / `ls` | add `-a` for stopped containers |
@@ -28,7 +29,6 @@ spelling.
 | `docker pause` / `unpause` | `container pause` / `unpause` | accepts container IDs or `--all` |
 | `docker update --memory` | `container resize --memory` | running or paused dedicated VMs; target must stay between the configured adaptive floor and boot-time maximum |
 | `docker port` | — | `container inspect <id>` |
-| `docker commit` | — | build an image from a Dockerfile instead |
 | `docker rename`, `wait`, `diff`, other `update` options | — | no equivalent |
 
 `container run --restart` accepts `no`, `always`, `on-failure[:max-retries]`,

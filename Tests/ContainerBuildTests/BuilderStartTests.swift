@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,12 +20,13 @@ import Testing
 @testable import ContainerBuild
 
 struct BuilderStartTests {
-    @Test func startOptionsPreserveExplicitDNSAndSSHSettings() throws {
+    @Test(arguments: [false, true])
+    func startOptionsPreserveExplicitDNSAndSSHSettings(debug: Bool) throws {
         let ssh = try BuildSSHForwarding.resolve(values: ["default=/tmp/agent"], environment: [:], isSocket: { _ in true })
         let options = Builder.StartOptions(
             cpus: 2, memory: "1g",
             dns: .init(domain: "lab.local", nameservers: ["10.0.0.1"], options: ["ndots:2"], searchDomains: ["lab.local"]),
-            ssh: ssh, id: "buildkit", containerSystemConfig: .init())
+            ssh: ssh, id: "buildkit", containerSystemConfig: .init(), debug: debug)
         #expect(options.dns.domain == "lab.local")
         #expect(options.dns.nameservers == ["10.0.0.1"])
         #expect(options.dns.searchDomains == ["lab.local"])
@@ -37,6 +38,7 @@ struct BuilderStartTests {
         let config = options.configuration(
             image: image, environment: ["NO_COLOR=true"], exportsMount: "/tmp/exports", resources: try options.resources(), network: "default")
         #expect(config.initProcess.executable == "/usr/local/bin/container-builder-shim")
+        #expect(Builder.debugEnabled(inShimArguments: config.initProcess.arguments) == debug)
         #expect(config.initProcess.environment == ["NO_COLOR=true"])
         #expect(config.resources.cpus == 2)
         #expect(config.dns?.domain == "lab.local")
@@ -89,5 +91,42 @@ struct BuilderStartTests {
         )
 
         #expect(Builder.dnsConfigurationChanged(existing: nil, desired: desired))
+    }
+
+    // MARK: - Shim arguments
+
+    @Test
+    func shimArgumentsLeaveDebugOffByDefault() {
+        #expect(Builder.shimArguments(debug: false, useRosetta: true) == ["--vsock", "--dns-nameserver", "127.0.0.1"])
+    }
+
+    @Test
+    func shimArgumentsAddDebugWhenAsked() {
+        #expect(Builder.shimArguments(debug: true, useRosetta: true) == ["--debug", "--vsock", "--dns-nameserver", "127.0.0.1"])
+    }
+
+    @Test(arguments: [true, false])
+    func shimArgumentsUseQemuOnlyWithoutRosetta(debug: Bool) {
+        let arguments = Builder.shimArguments(debug: debug, useRosetta: false)
+
+        #expect(arguments.contains("--enable-qemu"))
+        #expect(arguments.contains("--vsock"))
+        #expect(arguments.contains("--debug") == debug)
+        #expect(!Builder.shimArguments(debug: debug, useRosetta: true).contains("--enable-qemu"))
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func debugEnabledReadsBackWhatShimArgumentsSet(debug: Bool, useRosetta: Bool) {
+        let arguments = Builder.shimArguments(debug: debug, useRosetta: useRosetta)
+
+        #expect(Builder.debugEnabled(inShimArguments: arguments) == debug)
+    }
+
+    @Test
+    func debugEnabledRecognizesBuildersStartedByEarlierVersions() {
+        // Earlier versions always started the shim with `--debug`.
+        #expect(Builder.debugEnabled(inShimArguments: ["--debug", "--vsock"]))
+        #expect(Builder.debugEnabled(inShimArguments: ["--debug", "--vsock", "--enable-qemu"]))
+        #expect(!Builder.debugEnabled(inShimArguments: []))
     }
 }
