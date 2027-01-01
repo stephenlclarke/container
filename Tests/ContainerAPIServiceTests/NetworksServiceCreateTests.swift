@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,16 +14,19 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
-import ContainerAPIService
 import ContainerPersistence
 import ContainerPlugin
 import ContainerResource
 import ContainerTestSupport
 import ContainerizationError
+import ContainerizationExtras
 import Foundation
 import Logging
+import Synchronization
 import SystemPackage
 import Testing
+
+@testable import ContainerAPIService
 
 /// Tests that `NetworksService.create` refuses a name whose record is already on disk.
 ///
@@ -113,6 +116,64 @@ struct NetworksServiceCreateTests {
             #expect(try String(contentsOf: record, encoding: .utf8) == contents)
             // Registering a service writes its plist into the directory, so no plist means nothing was registered.
             #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("service.plist").path))
+        }
+    }
+
+    @Test func readyHelperPersistsNetworkAndRejectsDuplicate() async throws {
+        try await TemporaryStorage.withTempDir { root in
+            let appRoot = URL(fileURLWithPath: root.string)
+            let plugin = "container-network-test"
+            let service = try await makeService(appRoot: appRoot, pluginName: plugin)
+            let config = try NetworkConfiguration(name: "testnet", mode: .nat, plugin: plugin, options: ["key": "value"])
+            let subnet = try CIDRv4("192.168.101.0/24")
+            let events = Mutex<[String]>([])
+            let helper = NetworksService.Helper(
+                register: { events.withLock { $0.append("start") } },
+                deregister: { events.withLock { $0.append("stop") } },
+                status: { _ in
+                    events.withLock { $0.append("ready") }
+                    return NetworkStatus(ipv4Subnet: subnet, ipv4Gateway: nil, ipv6Subnet: nil)
+                }
+            )
+            let resource = try await service.create(configuration: config, helper: helper)
+            #expect(resource.status.ipv4Subnet == subnet)
+            #expect(try await service.list().map(\.id) == [config.id])
+            let record = appRoot.appendingPathComponent("networks/testnet/entity.json")
+            #expect(try Data(contentsOf: record).count > 0)
+            #expect(resource.configuration.options == config.options)
+            await #expect {
+                _ = try await service.create(configuration: config, helper: helper)
+            } throws: { ($0 as? ContainerizationError)?.code == .exists }
+            #expect(events.withLock { $0 } == ["stop", "start", "ready"])
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func failedHelperRemovesOnlyItsOwnPartialState(interrupted: Bool) async throws {
+        try await TemporaryStorage.withTempDir { root in
+            let appRoot = URL(fileURLWithPath: root.string)
+            let plugin = "container-network-test"
+            let service = try await makeService(appRoot: appRoot, pluginName: plugin)
+            let config = try NetworkConfiguration(name: "retry", mode: .nat, plugin: plugin)
+            let path = appRoot.appendingPathComponent("networks/retry")
+            let helper = NetworksService.Helper(
+                register: { try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true) },
+                deregister: { throw ContainerizationError(.notFound, message: "job gone") },
+                status: { _ in
+                    if interrupted { throw ContainerizationError(.interrupted, message: "disconnected") }
+                    throw HelperReadiness.Expired()
+                }
+            )
+            for _ in 0..<2 {
+                await #expect {
+                    _ = try await service.create(configuration: config, helper: helper)
+                } throws: { error in
+                    guard let error = error as? ContainerizationError else { return false }
+                    return error.code == (interrupted ? .internalError : .timeout) && error.message.contains("retry")
+                }
+                #expect(!FileManager.default.fileExists(atPath: path.path))
+                #expect(try await service.list().isEmpty)
+            }
         }
     }
 }

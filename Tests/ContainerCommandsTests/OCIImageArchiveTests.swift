@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,10 +14,13 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
+import ContainerPersistence
 import ContainerizationArchive
 import ContainerizationError
 import ContainerizationOCI
 import Foundation
+import Logging
+import SystemPackage
 import Testing
 
 @testable import ContainerCommands
@@ -169,6 +172,13 @@ struct OCIImageArchiveTests {
         try withArchive([.file("index.json", data)]) { archive in
             let names = try OCIImageArchive.imageNames(in: archive)
             #expect(Set(names) == ["oci:1", "containerd:1", "containerization:1"])
+        }
+    }
+
+    @Test func checksAnOrdinaryArchiveBeforeImport() throws {
+        try withArchive([.file("index.json", try indexData(name: "example.com/test/image:1"))]) { url in
+            try Application.ImageLoad.checkInfraImages(
+                in: FilePath(url.path), containerSystemConfig: ContainerSystemConfig(), log: Logger(label: "image-test"))
         }
     }
 }

@@ -70,7 +70,7 @@ public actor RuntimeService {
     private var dnsProxy: RuntimeDNSProxy?
     private var dnsProxyTask: Task<Void, Never>?
     private let cleanInterval: Duration?
-    private var periodicCleanTask: Task<Void, Never>? = nil
+    private(set) var periodicCleanTask: Task<Void, Never>? = nil
 
     static let sshAuthSocketGuestPath = "/var/host-services/ssh-auth.sock"
     static let sshAuthSocketEnvVar = "SSH_AUTH_SOCK"
@@ -1374,11 +1374,22 @@ public actor RuntimeService {
 
         let ctr = try getContainer()
 
+        return try await Self.trimFilesystems(
+            id: ctr.container.id, readOnly: ctr.config.readOnly, mounts: ctr.config.mounts, log: log
+        ) { [container = ctr.container] path in
+            try await container.filesystemOperation(operation: .trim, path: path)
+        }
+    }
+
+    static func trimFilesystems(
+        id: String, readOnly: Bool, mounts: [Filesystem], log: Logger,
+        trim: @Sendable (String) async throws -> Void
+    ) async throws -> [String] {
         var targets: [String] = []
-        if !ctr.config.readOnly {
+        if !readOnly {
             targets.append("/")
         }
-        for mount in ctr.config.mounts where mount.isBlock && !mount.options.readonly {
+        for mount in mounts where mount.isBlock && !mount.options.readonly {
             targets.append(mount.destination)
         }
 
@@ -1387,9 +1398,9 @@ public actor RuntimeService {
             let clock = ContinuousClock()
             let start = clock.now
             do {
-                try await ctr.container.filesystemOperation(operation: .trim, path: path)
+                try await trim(path)
                 let elapsed = clock.now - start
-                self.log.info(
+                log.info(
                     "cleaned mount",
                     metadata: [
                         "path": "\(path)",
@@ -1398,7 +1409,7 @@ public actor RuntimeService {
                 )
             } catch {
                 let elapsed = clock.now - start
-                self.log.error(
+                log.error(
                     "failed to clean mount",
                     metadata: [
                         "path": "\(path)",
@@ -1413,14 +1424,14 @@ public actor RuntimeService {
         guard failed.isEmpty else {
             throw ContainerizationError(
                 .internalError,
-                message: "failed to clean mounts in \(ctr.container.id): \(failed.joined(separator: ", "))"
+                message: "failed to clean mounts in \(id): \(failed.joined(separator: ", "))"
             )
         }
 
         return targets
     }
 
-    private func performPeriodicClean() async {
+    func performPeriodicClean() async {
         guard self.state == .running else {
             return
         }
@@ -1455,7 +1466,7 @@ public actor RuntimeService {
         }
     }
 
-    private func startPeriodicClean() {
+    func startPeriodicClean() {
         guard self.periodicCleanTask == nil, let cleanInterval = self.cleanInterval, cleanInterval > .zero else {
             return
         }
@@ -1481,7 +1492,7 @@ public actor RuntimeService {
         }
     }
 
-    private func stopPeriodicClean() {
+    func stopPeriodicClean() {
         self.periodicCleanTask?.cancel()
         self.periodicCleanTask = nil
     }

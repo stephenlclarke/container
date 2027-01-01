@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -128,8 +128,26 @@ public actor NetworksService {
             .sorted { $0.id < $1.id }
     }
 
+    /// Operations which cross the launchd and XPC boundary during creation.
+    struct Helper: Sendable {
+        let register: @Sendable () async throws -> Void
+        let deregister: @Sendable () async throws -> Void
+        let status: @Sendable (ContainerNetworkClient.NetworkClient) async throws -> NetworkStatus
+    }
+
     /// Create a new network from the provided configuration.
     public func create(configuration: NetworkConfiguration) async throws -> NetworkResource {
+        try await create(
+            configuration: configuration,
+            helper: Helper(
+                register: { try await self.registerService(configuration: configuration) },
+                deregister: { try await self.deregisterService(configuration: configuration) },
+                status: { try await $0.status() }
+            )
+        )
+    }
+
+    func create(configuration: NetworkConfiguration, helper: Helper) async throws -> NetworkResource {
         log.debug(
             "NetworksService: enter",
             metadata: [
@@ -180,10 +198,10 @@ public actor NetworksService {
                 // The network isn't running and isn't persisted, so a launchd job with its label was left behind by
                 // an attempt that failed or was interrupted. Remove it first: launchd refuses to load a second job
                 // with the same label, and the helper would be started with the old job's arguments.
-                try? await self.deregisterService(configuration: configuration)
+                try? await helper.deregister()
 
                 // Create and start the network.
-                try await self.registerService(configuration: configuration)
+                try await helper.register()
                 let client = try Self.getClient(configuration: configuration)
 
                 // Ensure the network is running. The helper is started by launchd, and one that can't create its network
@@ -192,8 +210,8 @@ public actor NetworksService {
                 do {
                     networkStatus = try await HelperReadiness.awaitReady(
                         timeout: Self.helperReadyTimeout,
-                        request: { try await client.status() },
-                        expire: { try? await self.deregisterService(configuration: configuration) }
+                        request: { try await helper.status(client) },
+                        expire: { try? await helper.deregister() }
                     )
                 } catch is HelperReadiness.Expired {
                     throw ContainerizationError(
@@ -229,7 +247,7 @@ public actor NetworksService {
                 try await self.store.create(finalConfiguration)
                 return NetworkResource(configuration: finalConfiguration, status: networkStatus)
             } catch {
-                await self.cleanUpFailedCreate(configuration: configuration)
+                await self.cleanUpFailedCreate(configuration: configuration, helper: helper)
                 throw error
             }
         }
@@ -255,11 +273,11 @@ public actor NetworksService {
     /// Undo whatever a failed `create` left behind. The helper starts on its own after the service is
     /// registered, so the failure can come after the launchd job exists, for example when the helper
     /// exits because it cannot create the network.
-    private func cleanUpFailedCreate(configuration: NetworkConfiguration) async {
+    private func cleanUpFailedCreate(configuration: NetworkConfiguration, helper: Helper) async {
         removeServiceState(key: configuration.id)
 
         do {
-            try await deregisterService(configuration: configuration)
+            try await helper.deregister()
         } catch {
             log.error(
                 "failed to deregister network service after failed creation",
