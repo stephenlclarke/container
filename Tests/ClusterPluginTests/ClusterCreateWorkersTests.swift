@@ -15,6 +15,8 @@
 //===----------------------------------------------------------------------===//
 
 import ContainerResource
+import Darwin
+import Foundation
 import Testing
 
 @testable import ContainerCluster
@@ -75,5 +77,47 @@ struct ClusterCreateWorkersFlagTests {
         #expect(throws: (any Error).self) {
             try ClusterCreate.parse(args + ["--workers", "2"])
         }
+    }
+}
+
+@Suite("Cluster creation progress")
+struct ClusterProgressTests {
+    @Test(arguments: [0, 3])
+    func redirectedOutputRetainsFinalWorkerCount(workers: Int) throws {
+        let pipe = Pipe()
+        let progress = try ClusterCreate.startProgress(workerCount: workers, terminal: pipe.fileHandleForWriting)
+        progress.set(description: "Starting cluster")
+        progress.finish()
+        try pipe.fileHandleForWriting.close()
+        let output = String(decoding: try pipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        #expect(output.contains("[1/\(4 + workers)]"))
+        #expect(output.contains("Starting cluster"))
+        #expect(output.hasSuffix("\n"))
+        #expect(!output.contains("\u{1b}"))
+    }
+
+    @Test func terminalRestoresCursorAfterEarlyFinish() throws {
+        var master: Int32 = -1
+        var slave: Int32 = -1
+        let result = openpty(&master, &slave, nil, nil, nil)
+        try #require(result == 0)
+        defer {
+            close(master)
+            close(slave)
+        }
+        let terminal = FileHandle(fileDescriptor: slave, closeOnDealloc: false)
+        let progress = try ClusterCreate.startProgress(workerCount: 1, terminal: terminal)
+        progress.finish()
+        try #require(fcntl(master, F_SETFL, O_NONBLOCK) != -1)
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        var bytes: [UInt8] = []
+        while true {
+            let count = Darwin.read(master, &buffer, buffer.count)
+            guard count > 0 else { break }
+            bytes.append(contentsOf: buffer.prefix(count))
+        }
+        let output = String(decoding: bytes, as: UTF8.self)
+        #expect(output.hasPrefix("\u{1b}[?25l"))
+        #expect(output.hasSuffix("\u{1b}[?25h"))
     }
 }

@@ -53,12 +53,15 @@ struct ContainerEngineServiceConfiguration: Equatable, Sendable {
         )
     }
 
-    func arguments(executablePath: FilePath) -> [String] {
-        [
+    func arguments(executablePath: FilePath) throws -> [String] {
+        let providerRoot = URL(fileURLWithPath: providerSocketPath.string).deletingLastPathComponent()
+        let generation = try EngineProviderGeneration.active(in: providerRoot)
+        let directory = generation.map { stateDirectory.appending($0.uuidString.lowercased()) } ?? stateDirectory
+        return [
             executablePath.string,
             "--socket", publicSocketPath.string,
             "--provider-socket", providerSocketPath.string,
-            "--state-directory", stateDirectory.string,
+            "--state-directory", directory.string,
         ]
     }
 

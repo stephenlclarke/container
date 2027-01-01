@@ -210,7 +210,7 @@ extension Application {
                 .resolvingSymlinks()
             let plist = LaunchPlist(
                 label: configuration.launchdLabel,
-                arguments: configuration.arguments(
+                arguments: try configuration.arguments(
                     executablePath: executablePath
                 ),
                 environment: [ContainerServiceNamespace.environmentName: serviceNamespace.value],

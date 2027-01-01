@@ -30,6 +30,36 @@ extension ClusterBootstrapper {
         _ standardInput: Data
     ) async throws -> (code: Int32, output: String)
 
+    static func initializeControlPlane(
+        nodeID: String, configYAML: String, log: Logger,
+        execute: (String, [String]) async throws -> (code: Int32, output: String)
+    ) async throws {
+        var r = try await execute(
+            ClusterHelper.guest.shell,
+            ["-c", "cat > \(ClusterHelper.kubeadmConfigPath) <<'EOF'\n\(configYAML)\nEOF"])
+        guard r.code == 0 else {
+            throw ContainerizationError(.internalError, message: "write kubeadm config failed on \(nodeID): \(r.output)")
+        }
+
+        log.info("Running kubeadm init", metadata: ["node": "\(nodeID)"])
+        r = try await execute(
+            ClusterHelper.kubeadmPath,
+            [
+                "init", "--config", ClusterHelper.kubeadmConfigPath,
+                "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors,
+            ])
+        guard r.code == 0 else {
+            throw ContainerizationError(.internalError, message: "kubeadm init failed on \(nodeID): \(r.output)")
+        }
+
+        r = try await execute(
+            ClusterHelper.guest.shell,
+            ["-c", "mkdir -p /root/.kube && cp \(ClusterHelper.kubeconfigPath) /root/.kube/config"])
+        guard r.code == 0 else {
+            throw ContainerizationError(.internalError, message: "failed to install root kubeconfig on \(nodeID): \(r.output)")
+        }
+    }
+
     func bootstrapControlPlane(
         nodeID: String, apiServerSANs: [String], advertiseAddress: String,
         schedulable: Bool, client: ContainerClient, log: Logger
@@ -38,32 +68,8 @@ extension ClusterBootstrapper {
             kubernetesVersion: kubernetesVersion, advertiseAddress: advertiseAddress, certSANs: apiServerSANs,
             sharedImageStore: sharedImageStore,
             controlPlaneEndpoint: workers.isEmpty ? ClusterHelper.nodeLocalControlPlaneEndpoint : "\(advertiseAddress):\(ClusterHelper.clusterContainerPort)")
-        var r = try await ClusterHelper.execCapture(
-            containerId: nodeID, executable: "/bin/sh",
-            arguments: ["-c", "cat > /etc/kubernetes/kubeadm-config.yaml <<'EOF'\n\(configYAML)\nEOF"],
-            client: client)
-        guard r.code == 0 else {
-            throw ContainerizationError(.internalError, message: "write kubeadm config failed on \(nodeID): \(r.output)")
-        }
-
-        log.info("Running kubeadm init", metadata: ["node": "\(nodeID)"])
-        r = try await ClusterHelper.execCapture(
-            containerId: nodeID, executable: ClusterHelper.kubeadmPath,
-            arguments: [
-                "init", "--config", "/etc/kubernetes/kubeadm-config.yaml",
-                "--ignore-preflight-errors", ClusterHelper.ignorePreflightErrors,
-            ],
-            client: client)
-        guard r.code == 0 else {
-            throw ContainerizationError(.internalError, message: "kubeadm init failed on \(nodeID): \(r.output)")
-        }
-
-        r = try await ClusterHelper.execCapture(
-            containerId: nodeID, executable: "/bin/sh",
-            arguments: ["-c", "mkdir -p /root/.kube && cp \(ClusterHelper.kubeconfigPath) /root/.kube/config"],
-            client: client)
-        guard r.code == 0 else {
-            throw ContainerizationError(.internalError, message: "failed to install root kubeconfig on \(nodeID): \(r.output)")
+        try await Self.initializeControlPlane(nodeID: nodeID, configYAML: configYAML, log: log) { executable, arguments in
+            try await ClusterHelper.execCapture(containerId: nodeID, executable: executable, arguments: arguments, client: client)
         }
 
         if schedulable {
@@ -278,7 +284,7 @@ extension ClusterBootstrapper {
               advertiseAddress: \(advertiseAddress)
               bindPort: 6443
             nodeRegistration:
-              criSocket: unix:///run/containerd/containerd.sock
+              criSocket: \(ClusterHelper.criEndpoint)
             ---
             apiVersion: kubeadm.k8s.io/v1beta4
             kind: ClusterConfiguration

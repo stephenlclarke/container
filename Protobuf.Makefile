@@ -21,7 +21,7 @@ BUILDER_SHIM_REPO ?= https://github.com/stephenlclarke/container-builder-shim.gi
 # Protocol generation consumes source, whereas Package.swift records an OCI
 # image tag. Keep the source revision immutable and paired with that image;
 # current-* image tags are deliberately not Git refs.
-BUILDER_SHIM_SOURCE_REF ?= 865c4e9a2489448d6fbef2de2b162c63f35fd92e
+BUILDER_SHIM_SOURCE_REF ?= 197083d4b299277d6c527d1df78910b263b879c6
 PROTOC_VERSION := 26.1
 
 # Protoc binary installation
@@ -30,16 +30,23 @@ PROTOC := $(LOCAL_BIN_DIR)/protoc@$(PROTOC_VERSION)/protoc
 $(PROTOC):
 	@echo Downloading protocol buffers...
 	@mkdir -p $(LOCAL_DIR)
-	@curl -OL https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/$(PROTOC_ZIP)
+	@curl -fsSLO https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/$(PROTOC_ZIP)
+	@echo "15e7f530f3cb05e8a2751a8e3c5bff4ab88379ee0debc4be582c64ee88fe7ac4  $(PROTOC_ZIP)" | shasum -a 256 -c -
 	@mkdir -p $(dir $@)
 	@unzip -jo $(PROTOC_ZIP) bin/protoc -d $(dir $@)
 	@unzip -o $(PROTOC_ZIP) 'include/*' -d $(dir $@)
 	@rm -f $(PROTOC_ZIP)
 
+PROTO_TOOLS = $(if $(CACHED_PROTO_TOOLS),$(CACHED_PROTO_TOOLS),$(BUILD_BIN_DIR))
+
 .PHONY: protoc-gen-swift
 protoc-gen-swift:
+ifdef CACHED_PROTO_TOOLS
+	@test -x "$(PROTO_TOOLS)/protoc-gen-swift" && test -x "$(PROTO_TOOLS)/protoc-gen-grpc-swift-2"
+else
 	@$(SWIFT) build -c $(BUILD_CONFIGURATION) --product protoc-gen-swift
 	@$(SWIFT) build -c $(BUILD_CONFIGURATION) --product protoc-gen-grpc-swift-2
+endif
 
 .PHONY: protos
 protos: $(PROTOC) protoc-gen-swift
@@ -52,8 +59,8 @@ protos: $(PROTOC) protoc-gen-swift
 	@git -C "$(LOCAL_DIR)/container-builder-shim" checkout --detach --quiet FETCH_HEAD
 	@test "$$(git -C "$(LOCAL_DIR)/container-builder-shim" rev-parse HEAD)" = "$(BUILDER_SHIM_SOURCE_REF)"
 	@$(PROTOC) $(LOCAL_DIR)/container-builder-shim/pkg/api/Builder.proto \
-		--plugin=protoc-gen-grpc-swift=$(BUILD_BIN_DIR)/protoc-gen-grpc-swift-2 \
-		--plugin=protoc-gen-swift=$(BUILD_BIN_DIR)/protoc-gen-swift \
+		--plugin=protoc-gen-grpc-swift=$(PROTO_TOOLS)/protoc-gen-grpc-swift-2 \
+		--plugin=protoc-gen-swift=$(PROTO_TOOLS)/protoc-gen-swift \
 		--proto_path=$(LOCAL_DIR)/container-builder-shim/pkg/api \
 		--grpc-swift_out="Sources/ContainerBuild" \
 		--grpc-swift_opt=Visibility=Public \

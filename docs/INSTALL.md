@@ -116,6 +116,24 @@ container run --network backend,ip=192.0.2.8,ip6=2001:db8::8 alpine:latest ip ad
 
 ### Upgrade or downgrade
 
+For the matched Homebrew stack, stop the services before upgrading and keep
+the same application data directory. After the upgrade, run
+`container system start`. Check `container system status`,
+`container list --all` and `container volume list`.
+
+With the upgrade-aware API server, a compatible signed build verifies the
+previous provider against its Keychain entry. If the gateway has no handoff
+history or pending work, the server enrols the new build in a separate
+provider and gateway directory. The socket, containers, images, networks and
+volumes keep their paths. Restarts reuse the selected identity.
+
+If the signer, stored identity or state schema does not match, or a handoff
+needs attention, startup stops. Preserve the original data and Keychain
+entries. Return to the last working signed stack to investigate. Do not
+delete the provider directory, edit the generation marker or reset the
+Keychain to get past an identity error. Older binaries cannot read the
+generation marker, so keep a pre-upgrade backup for downgrades.
+
 For both upgrading and downgrading, you can manually download and install the
 signed installer package by following the steps from
 [initial install](#initial-install) or use the `update-container.sh` script

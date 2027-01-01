@@ -21,36 +21,76 @@ on:
       - release
       - "release-*"
   workflow_dispatch:
+    inputs:
+      recover_run:
+        description: Failed main Actions run ID to sign without building (leave empty for a new build)
+        type: string
+        required: false
+      signed_run:
+        description: Failed recovery run with a verified signed archive to publish only (also set recover_run)
+        type: string
+        required: false
+  workflow_call:
 
 permissions:
-  attestations: write
-  contents: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: prebuilt-binaries-${{ github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   changes:
     name: Detect Relevant Changes
+    if: github.repository == 'stephenlclarke/container'
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     outputs:
+      source: ${{ steps.recovery.outputs.source || github.sha }}
+      number: ${{ steps.recovery.outputs.number || github.run_number }}
+      artifact: ${{ steps.recovery.outputs.artifact }}
+      digest: ${{ steps.recovery.outputs.digest }}
+      signed_id: ${{ steps.recovery.outputs.signed_id }}
+      signed_zip: ${{ steps.recovery.outputs.signed_zip }}
+      controller: ${{ steps.recovery.outputs.controller }}
+      tag: ${{ steps.recovery.outputs.tag }}
+      source_checks: ${{ steps.previous.outputs.test }}
+      protobuf_checked: ${{ steps.previous.outputs.style }}
       heavy: ${{ steps.filter.outputs.heavy }}
+      protobuf: ${{ steps.filter.outputs.protobuf }}
     steps:
-      - name: Checkout for push diff
-        if: github.event_name == 'push'
+      - name: Checkout publication controls
+        if: github.event_name == 'push' || inputs.recover_run != ''
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify original main run and tested artefact
+        id: recovery
+        if: inputs.recover_run != '' || inputs.signed_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_RUN: ${{ inputs.signed_run }}
+          RECOVER_RUN: ${{ inputs.recover_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_REF_PROTECTED" == true && "$GITHUB_ACTOR" == stephenlclarke ]]
+          [[ "$GITHUB_TRIGGERING_ACTOR" == stephenlclarke ]]
+          python3 -IB scripts/recover_prebuilt.py
 
       - name: Classify changed files
+        if: inputs.recover_run == '' && inputs.signed_run == ''
         id: filter
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_EVENT_NAME}" != "push" ]]; then
-            printf 'heavy=true\n' >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_EVENT_NAME}" != "push" || "$GITHUB_REF_TYPE" == tag ]]; then
+            printf 'heavy=true\nprotobuf=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -63,107 +103,174 @@ jobs:
             git diff --name-only "$before" "$after" > "$changed_files"
           fi
 
-          heavy=false
-          while IFS= read -r path; do
-            case "$path" in
-              *.md|docs/*|Formula/*)
-                ;;
-              *)
-                heavy=true
-                break
-                ;;
-            esac
-          done < "$changed_files"
+          python3 scripts/classify-build-inputs.py "$changed_files" >> "$GITHUB_OUTPUT"
 
-          printf 'heavy=%s\n' "$heavy" >> "$GITHUB_OUTPUT"
-
-  linux_service_workloads:
-    name: Build Linux service workloads
-    needs: changes
-    if: >
-      github.repository == 'stephenlclarke/container' &&
-      needs.changes.outputs.heavy == 'true' &&
-      (github.event_name != 'push' ||
-       !startsWith(github.event.head_commit.message, 'chore(homebrew): refresh prebuilt formula metadata'))
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout container
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
-
-      - name: Set up Docker Buildx
-        id: buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-
-      - name: Build pinned Linux service workloads
-        env:
-          CONTAINER_GELF_BUILDER: ${{ steps.buildx.outputs.name }}
-          CONTAINER_JOURNALD_BUILDER: ${{ steps.buildx.outputs.name }}
+      - name: Check recovery logic without building Container
+        if: steps.filter.outputs.heavy == 'false'
         run: |
-          python3 Tools/ContainerJournaldService/build.py build \
-            --output-directory .build/container-journald-service
-          python3 Tools/ContainerGELFService/build.py build \
-            --output-directory bin/services/container-gelf-service
+          if grep -Eq '^([.]github/workflows/prebuilt-binaries[.]yml|scripts/(test_)?recover_prebuilt[.]py)$' "$RUNNER_TEMP/changed-files.txt"; then
+            python3 -B -m unittest scripts.test_recover_prebuilt
+          fi
 
-      - name: Upload pinned Linux service workloads
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - name: Verify PR source and protobuf checks independently
+        id: previous
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && steps.filter.outputs.heavy == 'true'
+        uses: stephenlclarke/container-compose/.github/actions/verified-checks@d9cd078262929c86e5d518ff63eb09d54474e62f
         with:
-          name: linux-service-workloads
-          path: |
-            .build/container-journald-service
-            bin/services/container-gelf-service
-          include-hidden-files: true
-          compression-level: 0
-          retention-days: 1
+          spec: |
+            {
+              "repo": "container",
+              "workflow": "pr-build.yml",
+              "prefix": "sonar-pr-coverage-",
+              "checks": {
+                "test": {
+                  "job": "Invoke build / Build and test the project",
+                  "steps": [
+                    "Check workflow tools",
+                    "Check formatting",
+                    "Check packaging scripts on the PR",
+                    "Upload exact-head SonarQube coverage"
+                  ],
+                  "labels": [
+                    "self-hosted",
+                    "macOS",
+                    "ARM64",
+                    "container-only"
+                  ],
+                  "runner": "container-only-mbp"
+                },
+                "style": {
+                  "job": "Invoke build / Build and test the project",
+                  "steps": [
+                    "Check protobuf",
+                    "Check packaging scripts on the PR",
+                    "Upload exact-head SonarQube coverage"
+                  ],
+                  "labels": [
+                    "self-hosted",
+                    "macOS",
+                    "ARM64",
+                    "container-only"
+                  ],
+                  "runner": "container-only-mbp"
+                }
+              },
+              "head": true
+            }
 
-  cluster_shim:
-    name: Build cluster-shim
+  build:
     needs: changes
-    if: github.repository == 'stephenlclarke/container' && needs.changes.outputs.heavy == 'true'
+    if: inputs.recover_run == '' && needs.changes.outputs.heavy == 'true' && inputs.signed_run == '' && github.ref_type == 'branch'
+    uses: ./.github/workflows/common.yml
     permissions:
       contents: read
-    uses: ./.github/workflows/cluster-shim.yml
+    with:
+      source_checked: ${{ needs.changes.outputs.source_checks == 'true' }}
+      check_protobuf: ${{ needs.changes.outputs.protobuf == 'true' && needs.changes.outputs.protobuf_checked != 'true' }}
+      publish: true
+
+  tag_build:
+    needs: changes
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    uses: ./.github/workflows/common.yml
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      publish: true
 
   package:
-    name: Package ${{ github.ref_name }}
-    needs:
-      - changes
-      - linux_service_workloads
-      - cluster_shim
-    if: >
-      github.repository == 'stephenlclarke/container' &&
-      needs.changes.outputs.heavy == 'true' &&
-      needs.linux_service_workloads.result == 'success' &&
-      (github.event_name != 'push' ||
-       !startsWith(github.event.head_commit.message, 'chore(homebrew): refresh prebuilt formula metadata'))
-    runs-on: macos-26
+    name: Sign tested products
+    needs: [changes, build, tag_build]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && inputs.signed_run == '' &&
+      (needs.build.result == 'success' || needs.tag_build.result == 'success' ||
+       (inputs.recover_run != '' && needs.changes.outputs.artifact != ''))
+    runs-on: >-
+      ${{ github.repository == 'stephenlclarke/container' && github.ref == 'refs/heads/main'
+      && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && fromJSON('["self-hosted","macOS","ARM64","container-only"]') || 'macos-26' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SOURCE_SHA: ${{ needs.changes.outputs.source }}
+      SOURCE_NUMBER: ${{ needs.changes.outputs.number }}
+      BASH_ENV: /dev/null
+    outputs:
+      source: ${{ needs.changes.outputs.source }}
+      asset: ${{ steps.lane.outputs.asset }}
+      signed: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.verify.outputs.digest }}
+      release_name: ${{ steps.lane.outputs.release_name }}
+      tag: ${{ steps.lane.outputs.tag }}
+      version: ${{ steps.lane.outputs.version }}
+      configuration: ${{ steps.lane.outputs.configuration }}
+      promote_to_tap: ${{ steps.lane.outputs.promote_to_tap }}
+      label: ${{ steps.lane.outputs.label }}
+      formula: ${{ steps.lane.outputs.formula }}
+      formula_class: ${{ steps.lane.outputs.formula_class }}
     steps:
-      - name: Checkout container
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ needs.changes.outputs.source }}
+          persist-credentials: false
 
-      - name: Download pinned Linux service workloads
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: linux-service-workloads
-          path: .
+      - name: Download retained tested products by ID
+        if: inputs.recover_run != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.changes.outputs.artifact }}
+          DIGEST: ${{ needs.changes.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > tested.zip
+          echo "$DIGEST  tested.zip" | shasum -a 256 -c -
+          test "$(unzip -Z1 tested.zip)" = tested.tar
+          unzip -p tested.zip > tested.tar
 
-      - name: Download cluster-shim from this run
+      - name: Download only this run's tested binaries
+        if: inputs.recover_run == ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cluster-shim
-          path: cluster-shim/bin
+          name: ${{ needs.build.outputs.artifact || needs.tag_build.outputs.artifact }}
+          path: ${{ runner.temp }}
+
+      - name: Verify before loading the signing key
+        shell: bash
+        env:
+          RECOVERED_DIGEST: ${{ needs.changes.outputs.digest }}
+          EXPECTED: ${{ needs.build.outputs.checksum || needs.tag_build.outputs.checksum }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ARCH" == ARM64 && "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            [[ "$RUNNER_NAME" == container-only-mbp && "$GITHUB_REF" == refs/heads/main ]]
+            [[ "$GITHUB_REF_PROTECTED" == true && "$GITHUB_REPOSITORY" == stephenlclarke/container ]]
+          fi
+          if [[ -z "$RECOVERED_DIGEST" ]]; then
+            [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+            echo "$EXPECTED  $RUNNER_TEMP/tested.tar" | shasum -a 256 -c -
+          fi
+          mkdir -p .build/tested
+          tar xf "$RUNNER_TEMP/tested.tar" -C .build/tested
+          python3 -B Tools/StaticSDK/components.py semantic-helper cluster-shim journald gelf
+          GITHUB_SHA="$SOURCE_SHA" make check-tested
 
       - name: Select package lane
+        if: github.ref_type == 'branch'
         id: lane
         shell: bash
         run: |
           set -euo pipefail
           asset_slug="${GITHUB_REF_NAME//\//-}"
-          short_sha="${GITHUB_SHA:0:12}"
+          short_sha="${SOURCE_SHA:0:12}"
           formula_slug="$(
             printf '%s' "$asset_slug" \
               | tr '[:upper:]' '[:lower:]' \
@@ -206,8 +313,8 @@ jobs:
           esac
           {
             printf 'asset_slug=%s\n' "$asset_slug"
-            printf 'tag=homebrew-%s-%s-%s\n' "$asset_slug" "${GITHUB_RUN_NUMBER}" "$short_sha"
-            printf 'version=%s-release.%s.%s\n' "$asset_slug" "${GITHUB_RUN_NUMBER}" "$short_sha"
+            printf 'tag=homebrew-%s-%s-%s\n' "$asset_slug" "${SOURCE_NUMBER}" "$short_sha"
+            printf 'version=%s-release.%s.%s\n' "$asset_slug" "${SOURCE_NUMBER}" "$short_sha"
           } >> "$GITHUB_OUTPUT"
 
       - name: Install Developer ID application certificate
@@ -219,6 +326,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           if [[ -z "${DEVELOPER_ID_APPLICATION_P12_BASE64}" ]]; then
             printf 'DEVELOPER_ID_APPLICATION_P12_BASE64 is required for release signing.\n' >&2
             exit 1
@@ -234,7 +342,7 @@ jobs:
           restore_keychain_search_list() {
             local keychain
             local -a keychains=()
-            if [[ -f "${DEVELOPER_ID_ORIGINAL_KEYCHAINS}" ]]; then
+            if [[ -s "${DEVELOPER_ID_ORIGINAL_KEYCHAINS}" ]]; then
               while IFS= read -r keychain; do
                 keychain="${keychain#\"}"
                 keychain="${keychain%\"}"
@@ -275,12 +383,13 @@ jobs:
           PY
           chmod 600 "${certificate}"
 
-          security create-keychain -p "${keychain_password}" "${DEVELOPER_ID_KEYCHAIN}"
-          security set-keychain-settings -lut 14400 "${DEVELOPER_ID_KEYCHAIN}"
-          security unlock-keychain -p "${keychain_password}" "${DEVELOPER_ID_KEYCHAIN}"
           security list-keychains -d user \
             | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//' \
             > "${DEVELOPER_ID_ORIGINAL_KEYCHAINS}"
+          test -s "$DEVELOPER_ID_ORIGINAL_KEYCHAINS"
+          security create-keychain -p "${keychain_password}" "${DEVELOPER_ID_KEYCHAIN}"
+          security set-keychain-settings -lut 14400 "${DEVELOPER_ID_KEYCHAIN}"
+          security unlock-keychain -p "${keychain_password}" "${DEVELOPER_ID_KEYCHAIN}"
           original_keychains=()
           while IFS= read -r keychain; do
             keychain="${keychain#\"}"
@@ -314,6 +423,10 @@ jobs:
             exit 1
           fi
           identity="$(awk '{print $2}' <<<"${identities}")"
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted && "$identities" != *"(4MEB7MUTAV)"* ]]; then
+            echo "Unexpected Developer ID team" >&2
+            exit 1
+          fi
           if [[ ! "${identity}" =~ ^[0-9A-Fa-f]{40}$ ]]; then
             printf 'Developer ID Application identity fingerprint is invalid.\n' >&2
             exit 1
@@ -340,7 +453,7 @@ jobs:
             printf 'DEVELOPER_ID_KEYCHAIN=%s\n' "${DEVELOPER_ID_KEYCHAIN}"
           } >> "${GITHUB_ENV}"
 
-      - name: Build package
+      - name: Sign and package the verified payloads
         env:
           CONTAINER_SERVICE_WORKLOADS_PREBUILT: "true"
           CLUSTER_SHIM_BINARY: cluster-shim/bin/cluster-shim
@@ -349,13 +462,12 @@ jobs:
         run: |
           set -euo pipefail
           test -s "$CLUSTER_SHIM_BINARY"
-          make package \
-            BUILD_CONFIGURATION="${{ steps.lane.outputs.configuration }}" \
+          goal=package-tested
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then goal=installer-pkg; fi
+          GITHUB_SHA="$SOURCE_SHA" make "$goal" BUILD_CONFIGURATION=release BUILD_BIN_DIR="$PWD/.build/tested" \
+            PREBUILT_HELPER=true CHECK_TESTED=true STRIP_BINARIES=false \
             HOMEBREW_ARCHIVE="$ARCHIVE" \
             CODESIGN_OPTS="--force --keychain ${DEVELOPER_ID_KEYCHAIN} --sign ${DEVELOPER_ID_APPLICATION_IDENTITY} --timestamp --options runtime"
-
-      - name: Verify Developer ID signed package
-        run: scripts/verify-developer-id-archive.sh "${RUNNER_TEMP}/${{ steps.lane.outputs.asset }}" cluster-shim/bin/cluster-shim
 
       - name: Remove Developer ID signing keychain
         if: always()
@@ -367,7 +479,7 @@ jobs:
           set -euo pipefail
           restore_status=0
           original_keychains=()
-          if [[ -f "${DEVELOPER_ID_ORIGINAL_KEYCHAINS}" ]]; then
+          if [[ -s "${DEVELOPER_ID_ORIGINAL_KEYCHAINS}" ]]; then
             while IFS= read -r keychain; do
               keychain="${keychain#\"}"
               keychain="${keychain%\"}"
@@ -384,37 +496,148 @@ jobs:
           rm -f "${DEVELOPER_ID_KEYCHAIN}" "${DEVELOPER_ID_ORIGINAL_KEYCHAINS}"
           exit "${restore_status}"
 
-      - name: Attest package
-        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+      - name: Collect version files
+        if: github.ref_type == 'tag'
+        run: |
+          mkdir outputs
+          cp bin/release/container-installer-unsigned.pkg .build/tested/container-dSYM.zip outputs/
+
+      - name: Save version installer and matching symbols
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          subject-path: ${{ runner.temp }}/${{ steps.lane.outputs.asset }}
+          name: container-package
+          overwrite: true
+          path: outputs/
+          if-no-files-found: error
+
+      - name: Verify Developer ID signed package
+        id: verify
+        if: github.ref_type == 'branch'
+        env:
+          ASSET: ${{ steps.lane.outputs.asset }}
+        run: |
+          set -euo pipefail
+          scripts/verify-developer-id-archive.sh "$RUNNER_TEMP/$ASSET" cluster-shim/bin/cluster-shim
+          cd "$RUNNER_TEMP"
+          shasum -a 256 -c "$ASSET.sha256"
+          echo "digest=sha256:$(awk 'NR == 1 {print $1}' "$ASSET.sha256")" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow artifact
+        id: upload
+        if: github.ref_type == 'branch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: ${{ steps.lane.outputs.asset }}
+          name: signed-${{ github.run_attempt }}
+          if-no-files-found: error
           path: |
             ${{ runner.temp }}/${{ steps.lane.outputs.asset }}
             ${{ runner.temp }}/${{ steps.lane.outputs.asset }}.sha256
 
-      - name: Publish branch release assets
+  # Attest the verified digest on GitHub without copying the archive to Linux.
+  # Signing has no write token. A publication retry reuses both earlier jobs.
+  attest:
+    name: Attest verified digest
+    needs: package
+    if: "!cancelled() && needs.package.result == 'success' && github.ref_type == 'branch'"
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Attest package
+        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-name: ${{ needs.package.outputs.asset }}
+          subject-digest: ${{ needs.package.outputs.digest }}
+
+  publish:
+    name: Publish verified archive
+    needs: [changes, package, attest]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      ((needs.package.result == 'success' && needs.attest.result == 'success') ||
+       (inputs.signed_run != '' && needs.changes.outputs.signed_id != ''))
+    runs-on: >-
+      ${{ github.repository == 'stephenlclarke/container' && github.ref == 'refs/heads/main'
+      && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && fromJSON('["self-hosted","macOS","ARM64","container-only"]') || 'ubuntu-24.04' }}
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    env:
+      BASH_ENV: /dev/null
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: inputs.signed_run == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.signed }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+
+      - name: Restore attested package without signing again
+        id: restored
+        if: inputs.signed_run != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          ASSET: ${{ steps.lane.outputs.asset }}
-          CONFIGURATION: ${{ steps.lane.outputs.configuration }}
-          RELEASE_NAME: ${{ steps.lane.outputs.release_name }}
-          RELEASE_TAG: ${{ steps.lane.outputs.tag }}
+          ARCHIVE_ID: ${{ needs.changes.outputs.signed_id }}
+          ZIP_SHA: ${{ needs.changes.outputs.signed_zip }}
+          CONTROLLER: ${{ needs.changes.outputs.controller }}
+          SIGNED_RUN: ${{ inputs.signed_run }}
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$RUNNER_NAME" == container-only-mbp && "$GITHUB_REF_PROTECTED" == true ]]
+          cd "$RUNNER_TEMP"
+          asset=container-homebrew-main-release-arm64.tar.gz
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARCHIVE_ID/zip" > signed.zip
+          echo "$ZIP_SHA  signed.zip" | shasum -a 256 -c -
+          unzip -o signed.zip "$asset" "$asset.sha256"
+          gh attestation verify "$asset" -R "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
+            --source-digest "$CONTROLLER" --deny-self-hosted-runners --format json \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/prebuilt-binaries.yml" > verified.json
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SIGNED_RUN/attempts/1"
+          jq -e --arg url "$url" 'any(.[].verificationResult.statement.predicate.runDetails.metadata; .invocationId == $url)' verified.json
+          digest=$(jq -er '.[0].verificationResult.statement.subject[0].digest.sha256' verified.json)
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          echo "digest=sha256:$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Verify signed download
+        env:
+          ASSET: ${{ needs.package.outputs.asset || 'container-homebrew-main-release-arm64.tar.gz' }}
+          DIGEST: ${{ needs.package.outputs.digest || steps.restored.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          test "$(cat "$ASSET.sha256")" = "${DIGEST#sha256:}  $ASSET"
+          shasum -a 256 -c "$ASSET.sha256"
+
+      - name: Publish branch release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ needs.package.outputs.asset || 'container-homebrew-main-release-arm64.tar.gz' }}
+          CONFIGURATION: ${{ needs.package.outputs.configuration || 'release' }}
+          SOURCE_SHA: ${{ needs.changes.outputs.source }}
+          SIGNING_SHA: ${{ needs.changes.outputs.controller || github.sha }}
+          ORIGINAL_RUN: ${{ inputs.recover_run }}
+          RELEASE_NAME: ${{ needs.package.outputs.release_name || 'Homebrew main lane prebuilt' }}
+          RELEASE_TAG: ${{ needs.package.outputs.tag || needs.changes.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${SOURCE_SHA:?missing tested commit}"
           tag_target="$(
             git ls-remote --tags --refs origin "refs/tags/${RELEASE_TAG}" \
               | awk '{print $1}' \
               | tail -n 1
           )"
-          if [[ -n "$tag_target" && "$tag_target" != "$GITHUB_SHA" ]]; then
+          if [[ -n "$tag_target" && "$tag_target" != "$SOURCE_SHA" ]]; then
             printf 'release tag %s already points at %s, refusing to retarget it to %s\n' \
-              "$RELEASE_TAG" "$tag_target" "$GITHUB_SHA" >&2
+              "$RELEASE_TAG" "$tag_target" "$SOURCE_SHA" >&2
             exit 1
           fi
 
@@ -422,20 +645,25 @@ jobs:
           generated_notes="$(mktemp)"
           gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
             -f tag_name="$RELEASE_TAG" \
-            -f target_commitish="$GITHUB_SHA" \
+            -f target_commitish="$SOURCE_SHA" \
             --jq '.body' > "$generated_notes"
 
           {
             printf '%s\n\n' "${RELEASE_NAME}"
             printf 'Branch: %s\n' "${GITHUB_REF_NAME}"
-            printf 'Commit: %s\n' "${GITHUB_SHA}"
+            printf 'Commit: %s\n' "${SOURCE_SHA}"
             printf 'Build configuration: %s\n\n' "${CONFIGURATION}"
+            if [[ -n "${ORIGINAL_RUN:-}" ]]; then
+              printf 'Recovered from https://github.com/%s/actions/runs/%s by workflow commit %s.\n\n' \
+                "$GITHUB_REPOSITORY" "$ORIGINAL_RUN" "${SIGNING_SHA:-$GITHUB_SHA}"
+            fi
             cat "$generated_notes"
           } > "$notes"
 
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" \
-              --target "$GITHUB_SHA" \
+            target=(--target "$SOURCE_SHA")
+            if [[ -n "$tag_target" ]]; then target=(--verify-tag); fi
+            gh release create "$RELEASE_TAG" "${target[@]}" \
               --title "${RELEASE_NAME}" \
               --notes-file "$notes" \
               --prerelease \
@@ -443,7 +671,7 @@ jobs:
           fi
 
           # Published tags are dependency pins. A different signed build needs a new run number.
-          test "$(git ls-remote --tags --refs origin "refs/tags/$RELEASE_TAG" | awk '{print $1}')" = "$GITHUB_SHA"
+          test "$(git ls-remote --tags --refs origin "refs/tags/$RELEASE_TAG" | awk '{print $1}')" = "$SOURCE_SHA"
           gh release view "$RELEASE_TAG" --json isDraft,isPrerelease |
             jq -e '.isDraft == false and .isPrerelease' >/dev/null
           published="$(mktemp -d "${RUNNER_TEMP}/published-package.XXXXXXXX")"
@@ -454,7 +682,7 @@ jobs:
           (cd "$published" && shasum -a 256 -c "$ASSET.sha256")
 
       - name: Check Homebrew tap token
-        if: steps.lane.outputs.promote_to_tap == 'true'
+        if: needs.package.outputs.promote_to_tap == 'true'
         id: tap-token
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -479,12 +707,12 @@ jobs:
       - name: Update Homebrew tap formula
         if: steps.tap-token.outputs.available == 'true'
         env:
-          ASSET: ${{ steps.lane.outputs.asset }}
-          FORMULA: ${{ steps.lane.outputs.formula }}
-          FORMULA_CLASS: ${{ steps.lane.outputs.formula_class }}
-          LABEL: ${{ steps.lane.outputs.label }}
-          RELEASE_TAG: ${{ steps.lane.outputs.tag }}
-          VERSION: ${{ steps.lane.outputs.version }}
+          ASSET: ${{ needs.package.outputs.asset }}
+          FORMULA: ${{ needs.package.outputs.formula }}
+          FORMULA_CLASS: ${{ needs.package.outputs.formula_class }}
+          LABEL: ${{ needs.package.outputs.label }}
+          RELEASE_TAG: ${{ needs.package.outputs.tag }}
+          VERSION: ${{ needs.package.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -508,12 +736,12 @@ jobs:
         run: |
           set -euo pipefail
           if git diff --quiet -- Formula; then
-            printf 'Homebrew tap formula already points at %s\n' "${{ steps.lane.outputs.asset }}"
+            printf 'Homebrew tap formula already points at %s\n' "${{ needs.package.outputs.asset }}"
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "Formula/${{ steps.lane.outputs.formula }}"
+          git add "Formula/${{ needs.package.outputs.formula }}"
           git commit -m "chore(homebrew): update ${{ github.ref_name }} container formula"
           git push

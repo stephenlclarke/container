@@ -231,13 +231,6 @@ extension APIServer {
             containerSystemConfig: ContainerSystemConfig,
             log: Logger
         ) async throws -> ContainerEngineProviderSessionServer {
-            let stateRoot = appRoot.appendingPathComponent(
-                "engine-provider",
-                isDirectory: true
-            )
-            let stateRootUUID = try ContainerEngineStateRootIdentityStore(
-                path: stateRoot.appendingPathComponent("state-root-id")
-            ).loadOrCreate()
             let capabilities = try [
                 ContainerEngineProviderCapability(
                     identifier: "engine.route.ContainerAttach",
@@ -354,31 +347,15 @@ extension APIServer {
                 stateSchemaVersion: 1,
                 capabilities: capabilities + execCapabilities
             )
-            let fingerprint = try ContainerEngineProviderFingerprint(
+            let enrollment = try EngineProviderEnrollment(appRoot: appRoot)
+            let binding = try enrollment.resolve(
                 declaration: declaration,
-                stateRootUUID: stateRootUUID
+                code: ProviderHandoffCodeIdentity.current(),
+                now: Self.currentUnixSeconds()
             )
-            let codeIdentity = try ProviderHandoffCodeIdentity.current()
-            let enrollmentTime = try Self.currentUnixSeconds()
-            let providerIdentity = try ProviderHandoffProviderKeyStore(
-                account:
-                    "provider-private-keys-v1.\(stateRootUUID.uuidString.lowercased())"
-            ).loadOrCreate(
-                context: ProviderHandoffProviderKeyEnrollmentContextV1(
-                    providerFingerprint: fingerprint.digest,
-                    stateRootUUID: stateRootUUID.uuidString.lowercased(),
-                    owningBundleIdentifier: codeIdentity.signingIdentifier,
-                    codeRequirementDigestSHA256:
-                        codeIdentity.designatedRequirementDigestSHA256,
-                    teamIdentifier: codeIdentity.teamIdentifier,
-                    providerRegistrationDigestSHA256: String(
-                        fingerprint.digest.dropFirst("sha256:".count)
-                    ),
-                    enrolledAtUnixSeconds: enrollmentTime,
-                    notBeforeUnixSeconds: enrollmentTime,
-                    notAfterUnixSeconds: UInt64.max
-                )
-            )
+            let stateRootUUID = binding.fingerprint.stateRootUUID
+            let stateRoot = binding.directory
+            let providerIdentity = binding.identity
             let backend = ContainerDockerLoggingBackend(
                 containers: containersService,
                 engineIdentity: stateRootUUID.uuidString,
@@ -419,7 +396,7 @@ extension APIServer {
                     providerIdentity: providerIdentity
                 )
             let socketPath =
-                stateRoot
+                enrollment.providerRoot
                 .appendingPathComponent("provider.sock")
                 .path
             let provider = try ContainerEngineProviderSessionServer(

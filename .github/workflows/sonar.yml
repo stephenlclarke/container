@@ -11,6 +11,19 @@ on:
         required: true
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "Formula/**"
+      - ".github/workflows/prebuilt-binaries.yml"
+      - "scripts/recover_prebuilt.py"
+      - "scripts/test_recover_prebuilt.py"
+      - "scripts/test_update_homebrew_formula.py"
+      - ".github/workflows/sonar.yml"
+      - ".github/workflows/docs.yml"
+      - ".github/workflows/homebrew.yml"
+      - "scripts/classify-build-inputs.py"
+      - "scripts/test_classify_build_inputs.py"
   workflow_dispatch:
 
 permissions:
@@ -22,30 +35,136 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze:
-    name: Analyze Swift
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
-    runs-on: ${{ inputs.use_pr_coverage_artifact && 'ubuntu-24.04' || 'macos-26' }}
+  previous:
+    name: Verify matching PR checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'stephenlclarke/container' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      test: ${{ steps.previous.outputs.test }}
+    steps:
+      - name: Verify successful jobs against the merged tree
+        id: previous
+        uses: stephenlclarke/container-compose/.github/actions/verified-checks@d9cd078262929c86e5d518ff63eb09d54474e62f
+        with:
+          spec: |
+            {
+              "repo": "container",
+              "workflow": "pr-build.yml",
+              "prefix": "sonar-pr-coverage-",
+              "checks": {
+                "test": {
+                  "job": "Invoke build / Build and test the project",
+                  "steps": [
+                    "Verify pinned build inputs",
+                    "Generate exact-head SonarQube coverage",
+                    "Upload exact-head SonarQube coverage"
+                  ],
+                  "labels": [
+                    "self-hosted",
+                    "macOS",
+                    "ARM64",
+                    "container-only"
+                  ],
+                  "runner": "container-only-mbp"
+                }
+              },
+              "files": [
+                "coverage.xml",
+                "coverage-reports/unit/coverage.lcov"
+              ],
+              "head": true
+            }
+      - name: Retain verified coverage for this run
+        if: steps.previous.outputs.test == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sonar-coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-reports/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  coverage:
+    needs: previous
+    if: >-
+      !cancelled() && (needs.previous.result == 'success' || needs.previous.result == 'skipped') && needs.previous.outputs.test != 'true' && !inputs.use_pr_coverage_artifact
+    name: Generate unit coverage
+    runs-on: >-
+      ${{ github.repository == 'stephenlclarke/container' && github.ref == 'refs/heads/main'
+      && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && fromJSON('["self-hosted","macOS","ARM64","container-only"]') || 'xcode-27' }}
     timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Generate unit coverage
-        if: ${{ !inputs.use_pr_coverage_artifact }}
         env:
-          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+          DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
           SWIFT_TEST_FLAGS: --no-parallel
-        run: make coverage-sonar
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            [[ "$RUNNER_ARCH" == ARM64 && "$GITHUB_REF" == refs/heads/main && "$GITHUB_REF_PROTECTED" == true ]]
+            export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+            if [[ -w /Volumes/SSD/cf ]]; then
+              export TMPDIR=/Volumes/SSD/cf
+              export CI_INPUT_CACHE=/Volumes/SSD/cf/container-actions-inputs
+            fi
+          fi
+          scratch=$(mktemp -d "${TMPDIR:-$RUNNER_TEMP}/container-coverage.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          export TMPDIR="$scratch"
+          make restore-sdk SDK_ROOT="$scratch"
+          unset GH_TOKEN
+          make static-coverage SDK_ROOT="$scratch"
+          test -s coverage.xml
+          test -s coverage-reports/unit/coverage.lcov
 
-      - name: Download exact-head coverage from the PR build
-        if: ${{ inputs.use_pr_coverage_artifact }}
+      - name: Upload coverage evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sonar-coverage-${{ github.sha }}
+          overwrite: true
+          path: |
+            coverage-reports/unit/coverage.lcov
+            coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  analyze:
+    name: Analyze Swift
+    needs: [coverage, previous]
+    if: >-
+      !cancelled() && (needs.coverage.result == 'success' ||
+      (needs.coverage.result == 'skipped' && needs.previous.result == 'success' && needs.previous.outputs.test == 'true') ||
+      (inputs.use_pr_coverage_artifact && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Download coverage for the exact source revision
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sonar-pr-coverage-${{ github.event.pull_request.head.sha }}
+          name: ${{ inputs.use_pr_coverage_artifact && format('sonar-pr-coverage-{0}', github.event.pull_request.head.sha) || format('sonar-coverage-{0}', github.sha) }}
           path: .
 
       - name: Require nonempty coverage
@@ -133,13 +252,3 @@ jobs:
           fi
           jq -e '.total == 0' <<< "${issues}" >/dev/null
           jq -e '.paging.total == 0' <<< "${hotspots}" >/dev/null
-
-      - name: Upload coverage evidence
-        if: ${{ always() && !inputs.use_pr_coverage_artifact }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: sonar-coverage-${{ github.sha }}
-          path: |
-            coverage-reports/unit/coverage.lcov
-            coverage.xml
-          if-no-files-found: error

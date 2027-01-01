@@ -359,8 +359,14 @@ final public class VminitConfig: Codable, Sendable {
 
 final public class KernelConfig: Codable, Sendable {
     public static let defaultBinaryPath = "opt/kata/share/kata-containers/vmlinux-6.18.56-208-debug"
-    public static let defaultURL: URL =
-        URL(string: "https://github.com/kata-containers/kata-containers/releases/download/4.3.1/kata-static-4.3.1-arm64.tar.zst")!
+    private static let kataVersion = "4.3.1"
+    public static let defaultURL: URL = {
+        var release = URLComponents()
+        release.scheme = "https"
+        release.host = "github.com"
+        release.path = "/kata-containers/kata-containers/releases/download/\(kataVersion)/kata-static-\(kataVersion)-arm64.tar.zst"
+        return release.url!
+    }()
     public static let defaultDigest = "sha256:2c5bf7cde334ad5307d482f45cceda496f91c9b6b96f5278c47f4f4eac1bbae6"
 
     private enum CodingKeys: String, CodingKey {

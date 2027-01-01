@@ -24,6 +24,10 @@ import Testing
 @testable import ContainerPersistence
 
 struct ConfigurationLoaderTests {
+    @Test func defaultKernelUsesThePinnedKataArchive() {
+        #expect(KernelConfig.defaultURL.absoluteString == "https://github.com/kata-containers/kata-containers/releases/download/4.3.1/kata-static-4.3.1-arm64.tar.zst")
+    }
+
     private static func writeToml(_ contents: String, to path: FilePath) throws {
         try contents.write(
             to: URL(filePath: path.string),
@@ -115,7 +119,7 @@ struct ConfigurationLoaderTests {
             #expect(config.container.dns?.options == nil)
             #expect(config.dns.domain == nil)
             #expect(config.build.image == BuildConfig.defaultImage)
-            #expect(config.build.image == "ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:687a71729228b3e52d2e79528cfc9bfc9ca532d069f1453d3e5f1af8e21b72fa")
+            #expect(config.build.image == "ghcr.io/stephenlclarke/container-builder-shim/builder@sha256:725db2afe346879631dd89b26ea7f23347145c9e0afc9dcc843bbaee8b29e341")
             #expect(config.vminit.image == ReleaseVersion.vminitImage())
             #expect(!config.kernel.binaryPath.isEmpty)
             #expect(!config.kernel.url.absoluteString.isEmpty)

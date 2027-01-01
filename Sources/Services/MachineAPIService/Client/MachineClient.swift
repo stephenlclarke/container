@@ -34,8 +34,7 @@ public struct MachineClient: Sendable {
         image: String,
         management: Flags.MachineManagement,
         user: Flags.MachineUser,
-        registry: Flags.Registry,
-        imageFetch: Flags.ImageFetch,
+        fetch: (registry: Flags.Registry, image: Flags.ImageFetch),
         containerSystemConfig: ContainerSystemConfig,
         progressUpdate: @escaping ProgressUpdateHandler
     ) async throws -> MachineConfiguration {
@@ -44,7 +43,7 @@ public struct MachineClient: Sendable {
         if let platform = management.platform {
             requestedPlatform = try Parser.platform(from: platform)
         }
-        let scheme = try RequestScheme(registry.scheme)
+        let scheme = try RequestScheme(fetch.registry.scheme)
 
         await progressUpdate([
             .setDescription("Fetching image"),
@@ -58,7 +57,7 @@ public struct MachineClient: Sendable {
             scheme: scheme,
             containerSystemConfig: containerSystemConfig,
             progressUpdate: ProgressTaskCoordinator.handler(for: fetchTask, from: progressUpdate),
-            maxConcurrentDownloads: imageFetch.maxConcurrentDownloads
+            maxConcurrentDownloads: fetch.image.maxConcurrentDownloads
         )
 
         // Unpack a fetched image before use

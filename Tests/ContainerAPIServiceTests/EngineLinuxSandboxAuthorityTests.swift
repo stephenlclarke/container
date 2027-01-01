@@ -51,7 +51,8 @@ struct EngineLinuxSandboxAuthorityTests {
                     )
                 }
             }
-            try await group.waitForAll()
+            // Drain each child and propagate errors without the Xcode 27.3 waitForAll crash.
+            for try await _ in group {}
         }
 
         #expect(await launcher.launchCount == 1)
@@ -155,12 +156,24 @@ struct EngineLinuxSandboxAuthorityTests {
         )
 
         #expect(!client.isDedicated)
+        let input = Pipe()
+        let bootstrapError = await #expect(throws: ContainerizationError.self) {
+            try await client.bootstrap(
+                stdio: [input.fileHandleForReading], networkBootstrapInfos: [], closeStdinOnEOF: true
+            )
+        }
+        #expect(bootstrapError?.code == .unsupported)
+        #expect(await authority.snapshot().workloads.isEmpty)
         try await client.bootstrap(
             stdio: [],
             networkBootstrapInfos: [],
             dynamicEnv: ["TEST": "1"]
         )
         try await client.startProcess(sharedConfiguration.id)
+        let attachError = await #expect(throws: ContainerizationError.self) {
+            try await client.attach(stdio: [input.fileHandleForReading], closeStdinOnEOF: true)
+        }
+        #expect(attachError?.code == .invalidArgument)
         #expect(try await client.state().status == .running)
         try await client.pause()
         #expect(try await client.state().status == .paused)

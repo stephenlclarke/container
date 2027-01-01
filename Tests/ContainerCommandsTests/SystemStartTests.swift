@@ -52,7 +52,7 @@ struct SystemStartTests {
         #expect(command.platform == nil)
     }
 
-    @Test func engineConfigurationUsesPrivateShortPublicSocket() {
+    @Test func engineConfigurationUsesPrivateShortPublicSocket() throws {
         let configuration = ContainerEngineServiceConfiguration(
             appRoot: FilePath("/tmp/container-state"),
             effectiveUserID: 501
@@ -75,7 +75,7 @@ struct SystemStartTests {
         }
         #expect(configuration.publicSocketPath.string.utf8.count < pathCapacity)
         #expect(
-            configuration.arguments(executablePath: "/usr/local/bin/container-engine")
+            try configuration.arguments(executablePath: "/usr/local/bin/container-engine")
                 == [
                     "/usr/local/bin/container-engine",
                     "--socket", "/tmp/container-engine-501/docker.sock",
@@ -100,6 +100,18 @@ struct SystemStartTests {
         )
     }
 
+    @Test func upgradedGatewayUsesTheEnrolledGeneration() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = root.appending(path: "engine-provider")
+        try FileManager.default.createDirectory(at: provider, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let generation = UUID()
+        try EngineProviderGeneration.activate(generation, in: provider)
+        let configuration = ContainerEngineServiceConfiguration(appRoot: FilePath(root.path))
+        let arguments = try configuration.arguments(executablePath: "/usr/local/bin/container-engine")
+        #expect(arguments.last == root.appending(path: "engine-gateway/\(generation.uuidString.lowercased())").path)
+    }
+
     @Test func engineLaunchPlistIsPrivateAndComplete() throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "container-engine-config-\(UUID())")
@@ -107,7 +119,7 @@ struct SystemStartTests {
         let configuration = ContainerEngineServiceConfiguration(
             appRoot: FilePath(root.path(percentEncoded: false))
         )
-        let arguments = configuration.arguments(
+        let arguments = try configuration.arguments(
             executablePath: "/usr/local/bin/container-engine"
         )
         try configuration.writeLaunchPlist(

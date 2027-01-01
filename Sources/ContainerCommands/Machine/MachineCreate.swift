@@ -129,8 +129,7 @@ extension Application {
                 image: image,
                 management: managementFlags,
                 user: userFlags,
-                registry: registryFlags,
-                imageFetch: imageFetchFlags,
+                fetch: (registryFlags, imageFetchFlags),
                 containerSystemConfig: containerSystemConfig,
                 progressUpdate: progress.handler
             )

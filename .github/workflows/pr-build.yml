@@ -43,7 +43,7 @@ jobs:
         id: sonar
         env:
           SONAR_ENABLED: >-
-            ${{ github.repository == 'stephenlclarke/container'
+            ${{ github.repository == 'stephenlclarke/container' && steps.filter.outputs.heavy == 'true'
                 && github.event.pull_request.head.repo.full_name == github.repository
                 && github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: printf 'enabled=%s\n' "$SONAR_ENABLED" >> "$GITHUB_OUTPUT"
@@ -92,17 +92,12 @@ jobs:
 
   build:
     name: Invoke build
-    needs: changes
+    needs: [changes, verify-signatures]
     if: needs.changes.outputs.heavy == 'true' || needs.changes.outputs.sonar == 'true'
     uses: ./.github/workflows/common.yml
     with:
-      release: false
-      coverage: ${{ github.repository == 'apple/container' }}
-      pr_number: ${{ github.event.pull_request.number }}
       check_protobuf: ${{ needs.changes.outputs.protobuf == 'true' }}
       sonar_pr_coverage: ${{ needs.changes.outputs.sonar == 'true' }}
-      use_xcode_27_runner: ${{ needs.changes.outputs.sonar == 'true' }}
-    secrets: inherit
     permissions:
       contents: read
       packages: read
@@ -117,5 +112,6 @@ jobs:
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     permissions:
+      actions: read
       contents: read
       packages: read

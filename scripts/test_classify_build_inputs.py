@@ -32,9 +32,23 @@ SPEC.loader.exec_module(classifier)
 class ClassifyBuildInputsTests(unittest.TestCase):
     def test_documentation_only_change_skips_build_and_protobuf(self) -> None:
         self.assertEqual(
-            classifier.classify(["README.md", "docs/build/recovery.md"]),
+            classifier.classify(["README.md", "docs/build/recovery.md", ".github/workflows/docs.yml"]),
             (False, False),
         )
+
+    def test_formula_checks_do_not_request_new_release_products(self) -> None:
+        paths = [".github/workflows/homebrew.yml", ".github/workflows/sonar.yml",
+                 "scripts/classify-build-inputs.py", "scripts/test_classify_build_inputs.py"]
+        self.assertEqual(classifier.classify(paths), (False, False))
+        self.assertEqual(classifier.classify(paths + ["Makefile"]), (True, False))
+        self.assertEqual(classifier.classify(paths + ["Package.resolved"]), (True, True))
+
+    def test_publication_controls_do_not_compile_products(self) -> None:
+        paths = [".github/workflows/prebuilt-binaries.yml", "scripts/recover_prebuilt.py",
+                 "scripts/test_recover_prebuilt.py", "scripts/test_update_homebrew_formula.py"]
+        self.assertEqual(classifier.classify(paths), (False, False))
+        self.assertEqual(classifier.classify(paths + ["Sources/CLI.swift"]), (True, False))
+        self.assertEqual(classifier.classify(paths + ["Package.resolved"]), (True, True))
 
     def test_ordinary_source_change_skips_only_protobuf(self) -> None:
         self.assertEqual(

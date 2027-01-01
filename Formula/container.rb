@@ -7,7 +7,7 @@ class Container < Formula
   license "Apache-2.0"
 
   depends_on arch: :arm64
-  depends_on macos: :sequoia
+  depends_on macos: :tahoe
 
   def install
     bin.install "bin/container"

@@ -14,11 +14,22 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
-import ContainerVersion
 import Foundation
 import Testing
 
+@testable import ContainerVersion
+
 struct ReleaseVersionTests {
+    @Test func displayCommitKeepsUnspecifiedPlaceholder() {
+        #expect(ReleaseVersion.displayCommit(nil) == "unspecified")
+        #expect(ReleaseVersion.displayCommit("") == "unspecified")
+        #expect(ReleaseVersion.displayCommit("unspecified") == "unspecified")
+    }
+
+    @Test func displayCommitShortensGitCommit() {
+        #expect(ReleaseVersion.displayCommit("1234567890abcdef") == "1234567")
+    }
+
     @Test
     func runtimeCapabilityManifestIsVersionedUniqueAndSorted() throws {
         let manifest = RuntimeCapabilityManifest.current
@@ -107,7 +118,7 @@ struct ReleaseVersionTests {
     }
 
     private static func expectedEngineAPIVersion() throws -> String {
-        let data = try Data(contentsOf: URL(fileURLWithPath: "Package.resolved"))
+        let data = try Data(contentsOf: URL(fileURLWithPath: "Tests").resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("Package.resolved"))
         let object = try #require(
             try JSONSerialization.jsonObject(with: data) as? [String: Any]
         )
