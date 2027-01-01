@@ -22,6 +22,16 @@ import Testing
 @testable import ContainerAPIService
 
 struct ContainerBootstrapConcurrencyTests {
+    // A fixed number of yields can elapse before the worker tasks are scheduled.
+    private func waitForAdmission(_ ready: () async -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !Task.isCancelled && ContinuousClock.now < deadline {
+            if await ready() { return true }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        return await ready()
+    }
+
     @Test("Runtime bootstraps do not exceed the concurrency limit")
     func runtimeBootstrapConcurrencyLimit() async throws {
         let limiter = RuntimeBootstrapLimiter(limit: 2)
@@ -41,14 +51,7 @@ struct ContainerBootstrapConcurrencyTests {
                 }
             }
 
-            var reachedLimit = false
-            for _ in 0..<1_000 {
-                if (await probe.snapshot).entered == 2 {
-                    reachedLimit = true
-                    break
-                }
-                await Task.yield()
-            }
+            let reachedLimit = await waitForAdmission { (await probe.snapshot).entered == 2 }
             #expect(reachedLimit)
             let held = await probe.snapshot
             #expect(held.active == 2)
@@ -106,14 +109,7 @@ struct ContainerBootstrapConcurrencyTests {
                 await waiterRan.enter()
             }
         }
-        var waiterQueued = false
-        for _ in 0..<1_000 {
-            if (await limiter.occupancy).waiting == 1 {
-                waiterQueued = true
-                break
-            }
-            await Task.yield()
-        }
+        let waiterQueued = await waitForAdmission { (await limiter.occupancy).waiting == 1 }
         #expect(waiterQueued)
 
         waiter.cancel()
@@ -169,14 +165,7 @@ struct ContainerBootstrapConcurrencyTests {
                 await waiterEntered.release()
             }
         }
-        var waiterQueued = false
-        for _ in 0..<1_000 {
-            if (await limiter.occupancy).waiting == 1 {
-                waiterQueued = true
-                break
-            }
-            await Task.yield()
-        }
+        let waiterQueued = await waitForAdmission { (await limiter.occupancy).waiting == 1 }
         #expect(waiterQueued)
         #expect(!(await waiterEntered.isReleased))
 
