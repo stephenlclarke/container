@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -1960,7 +1960,9 @@ private final class AuthorityDatagramSequenceCaptureHandler:
             completed = true
             return .success(datagrams)
         }
-        result.map(promise.completeWith)
+        if let result {
+            promise.completeWith(result)
+        }
     }
 
     func errorCaught(context: ChannelHandlerContext, error: any Error) {
