@@ -7,7 +7,7 @@
     "target": "1bf9f5f09adfb3c7b89d69b32b3c4a127d4eb3ef"
   },
   "cluster-shim": {
-    "inputs": "0a4c50e6b3642ec790248a4ef0b617dbe0346b1b0638816c2c177d14a8fb25ac",
+    "inputs": "4d12193a26cb8a47035b1d15d57ddffa5042a2c4571e027a5d93cfbed90ec9a7",
     "sha256": "dd3dbf3e8241081105b17cb390c604ed93a573fb3bdc89da777e6f0632d631c6",
     "inventory": "876987b3b8a7adf247b9f7532e31d49a36770664c86b1fb6cb5eb9f2ef94406a",
     "tag": "container-input-cluster-shim-dd3dbf3e8241081105b1",
