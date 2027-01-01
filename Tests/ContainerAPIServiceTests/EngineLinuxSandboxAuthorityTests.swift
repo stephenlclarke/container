@@ -1321,6 +1321,8 @@ private struct EngineSandboxAuthorityFixture {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("engine-authority-\(UUID())")
         sandboxRoot = root.appendingPathComponent("sandbox")
+        try FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         workloadRoot = root.appendingPathComponent("workload")
         sandboxConfiguration = EngineLinuxSandboxRuntimeConfigurationV1(
             path: sandboxRoot,

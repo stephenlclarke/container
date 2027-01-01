@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Copyright © 2026 Apple Inc. and the container project authors.
+// Copyright © 2026-2027 Apple Inc. and the container project authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -1267,7 +1267,7 @@ private struct WorkloadBundleFixture {
             .appendingPathComponent("workloads", isDirectory: true)
             .appendingPathComponent(id, isDirectory: true)
         try FileManager.default.createDirectory(
-            at: root,
+            at: root.deletingLastPathComponent(),
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
